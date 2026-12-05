@@ -1,0 +1,15 @@
+[package]
+name = "resik"
+version = "0.17.0"
+edition = "2024"
+description = "Safe cleanup for Windows and developer-tool caches."
+license = "MIT"
+publish = false
+
+# No dependencies: the few Windows API calls are declared in src/win.rs.
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

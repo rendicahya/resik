@@ -15,6 +15,7 @@ dist/
 build/
 out/
 artifacts/
+rust/target/
 
 # Temporary files and logs
 *.tmp

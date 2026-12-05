@@ -11,6 +11,7 @@ Resik is a native Windows cleanup utility that helps users analyze and reclaim d
 - **Runtime dependencies:** Windows and PowerShell; no required Python, Node.js, or third-party runtime.
 - **Distribution:** GitHub Releases and a personal Scoop bucket.
 - **Development workflow:** direct commits to `main` (see section 12).
+- **Rust port (in progress):** `rust/` holds a Rust rewrite (`resik.exe`, no crate dependencies). The PowerShell version in `src/` stays the released one until the Rust version reaches parity; see "Rust port" in section 3.
 
 Resik prioritizes safety, transparency, predictable behavior, and user control over aggressive cleanup.
 
@@ -85,6 +86,17 @@ The uv target shows the pattern for tool-managed caches: ask the tool for its ca
 A target without a documented, safe cleanup command (Gradle, Maven, JetBrains) is analysis-only: it has no `Clean`, its analysis reports the size and says how to clean it by hand, and `Format-ResikSummary -Targets` leaves it out of the reclaimable total. When Resik must delete files itself, use `Remove-ResikDirectoryTree` (`Core/Deletion.ps1`), never `Remove-Item -Recurse`, which can follow junctions in Windows PowerShell 5.1. It requires a `-Scope` folder that the path must be strictly inside, removes links without entering them, and reports items it could not delete. To empty a folder but keep it, use `Remove-ResikDirectoryContent`, which applies the same rules to each matching item. `scoop-persist` uses the tree removal directly: Scoop has no command for leftover persist data, the data belongs to the user, so the target is High risk, `-ExplicitOnly` (never chosen by `--all` or "select all"), and asks about each folder through `Read-ResikConfirmation` only when its `Clean` context has `CanPrompt`; `--force` never answers those questions.
 
 Functions take their dependencies as parameters (for example, `Invoke-ResikCli -Targets`) rather than reading global state, so tests can inject fake targets.
+
+### Rust port
+
+`rust/` is a Cargo binary crate (`resik`, edition 2024) that ports the PowerShell version module by module. It is not released yet: releases, the Scoop manifest, and the README still describe the PowerShell version. Every rule in this file (safety model, native tool commands, dry-run guarantees, confirmation, `--force` limits, never elevating) applies to it unchanged; only the language, build, and tests differ.
+
+- Behavior must match the PowerShell version: same options, messages, exit codes, report layout, and target behavior. When porting a function, read the PowerShell original and its tests; when in doubt about output, run the PowerShell function with the same input and use its output as the expected value (the report tests were checked this way).
+- No dependencies. The few Win32 calls (known folders, free space, console width, elevation check, Ctrl+C handler) are declared in `src/win.rs` with `#[link]`, so it builds with both the MSVC and the GNU toolchain. Add new Win32 calls there.
+- Layout: `main.rs` (entry; a panic hook that prints nothing, because a target's panic becomes its Failed result), `cli.rs` (help, version, orchestration, exit codes; output through the `Host` trait in `console.rs`, so tests use `TestHost`), `args.rs` (`OPTION_SPECS`, the single source of truth for options), `selection.rs`, `model.rs` (`Target` trait, `TargetMeta`, `TargetResult`, `CleanOutcome`, and the test-only `FakeTarget`), `analysis.rs` (runs `detect`/`analyze` on 4 threads, isolates errors and panics, keeps target order), `filesystem.rs` (protected paths, `path_safety_issue`, `expand_configured_path`, measurement, `is_real_folder`), `deletion.rs` (tree and content removal without following links, aged files, empty folders), `native.rs` (`resolve_executable`, `run`, the batch-argument check, process-tree stop on timeout and Ctrl+C), `cleanup.rs` (`MeasuredCommand`, `measured_deletion`, `measured_folder_set_deletion`, `measured_aged_deletion`, `clean_target`), `report.rs` (the console reports), `catalog.rs` (registered targets; empty until targets are ported), `util.rs`.
+- A target implements `Target`: `detect` and `analyze` are read-only, may run on several threads at once, and must not print; `can_clean` false means analysis-only; `clean` re-validates what it removes. Register it in `catalog.rs` and add it to the help text. Add each target's notes back to the help text as it is ported.
+- Not ported yet: every target, the picker, the spinner, and the numbered fallback. Bare `resik` exits 2 with a message until the picker exists. `#![allow(dead_code)]` in `main.rs` stays until the catalog is complete.
+- Arguments: an exe gets its arguments from Windows, so the PowerShell version's rejoining of `uv,pip` is not needed; `tests/cli.rs` checks the three value forms end to end. PowerShell 5.1 and 7 both pass `--only uv,pip` to an exe as one argument (checked by hand).
 
 ### Module responsibilities
 
@@ -543,7 +555,14 @@ Never claim a test passed unless it was executed and its results inspected.
 - CLI behavior that depends on how arguments arrive must also be tested end to end, by running `Resik.ps1` in a child process both with `-File` and in-process with `&`, matching Scoop's two shims.
 - Assert exact error messages where a wildcard could hide a missing value. In `-like` patterns, `?` and `*` are wildcards.
 - `Cli.Tests.ps1` checks that every `resik ...` example in `README.md`, `docs/RELEASING.md`, and the help text uses only real options. Keep examples on lines that start with `resik`.
-- CI (`.github/workflows/ci.yml`) runs PSScriptAnalyzer with `PSScriptAnalyzerSettings.psd1` and the Pester suite on both Windows PowerShell 5.1 and PowerShell 7.
+- CI (`.github/workflows/ci.yml`) runs PSScriptAnalyzer with `PSScriptAnalyzerSettings.psd1` and the Pester suite on both Windows PowerShell 5.1 and PowerShell 7, and, in a separate `rust` job, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and `cargo test --locked` in `rust/`.
+
+### Rust test conventions
+
+- Run from `rust/`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. This machine has no MSVC linker (no Visual Studio Build Tools), so locally add `+stable-x86_64-pc-windows-gnu` to each command; CI uses the default MSVC toolchain. Do not add a `rust-toolchain.toml` that pins GNU.
+- Unit tests live in each module (`#[cfg(test)] mod tests`); `tests/cli.rs` runs the built `resik.exe` and always pipes `n` to its standard input, so a child can never be confirmed into real cleanup.
+- Filesystem tests use `test_support::TempDir` (a folder under `%TEMP%`, deleted on drop) and `junction` (`mklink /J`, no privileges needed). Tests must never delete real user files; a test that touches a real location (such as `TEMP`) must make deletion impossible, for example with a cutoff time in 1970.
+- `cmd.exe /c` does not understand the `\"` escapes Rust uses for an argument containing quotes, so tests that run `cmd.exe` pass paths as separate arguments.
 
 ## 11. PowerShell Quality Standards
 
@@ -582,7 +601,7 @@ Commit directly to `main`; feature branches and pull requests are not required. 
 
 1. Inspect the current branch and working tree.
 2. Implement one logical feature or fix.
-3. Run the Pester suite on both Windows PowerShell 5.1 and PowerShell 7, and PSScriptAnalyzer.
+3. Run the Pester suite on both Windows PowerShell 5.1 and PowerShell 7, and PSScriptAnalyzer. For changes in `rust/`, run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (see "Rust test conventions").
 4. Inspect `git diff --check`, the full diff, and newly created untracked files.
 5. Summarize changes, risks, and validation results.
 6. Ask for explicit approval before committing or pushing.
