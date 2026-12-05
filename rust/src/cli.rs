@@ -53,8 +53,8 @@ also say yes to every later question about a folder, IDE version, or reset.
 --force skips only the first question. With --non-interactive, or when
 input is redirected, cleanup requires --force.
 
-temp-files includes %WINDIR%\\Temp only with administrator rights; Resik
-never elevates itself.",
+windows-logs needs administrator rights, and temp-files includes
+%WINDIR%\\Temp only with them; Resik never elevates itself.",
         option_lines.join("\n"),
         target_lines.join("\n")
     )

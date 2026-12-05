@@ -2,9 +2,14 @@
 //! from the PowerShell version (the file each one comes from is named in its
 //! header).
 
+pub mod app_cache;
+pub mod internet_cache;
+pub mod memory_dumps;
+pub mod nvidia;
 pub mod shader_cache;
 pub mod temp_files;
 pub mod thumbnail_cache;
+pub mod windows_logs;
 
 use std::path::Path;
 

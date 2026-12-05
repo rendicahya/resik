@@ -2,10 +2,21 @@
 //! Targets are added here as they are ported from the PowerShell version.
 
 use crate::model::Target;
-use crate::targets::{shader_cache::ShaderCache, temp_files::TempFiles, thumbnail_cache::ThumbnailCache};
+use crate::targets::{
+    internet_cache::InternetCache, memory_dumps::CrashDumps, nvidia::NvidiaShaders, shader_cache::ShaderCache,
+    temp_files::TempFiles, thumbnail_cache::ThumbnailCache, windows_logs::WindowsLogs,
+};
 
 pub fn targets() -> Vec<Box<dyn Target>> {
-    vec![Box::new(ShaderCache::default()), Box::new(ThumbnailCache::default()), Box::new(TempFiles::default())]
+    vec![
+        Box::new(ShaderCache::default()),
+        Box::new(ThumbnailCache::default()),
+        Box::new(TempFiles::default()),
+        Box::new(WindowsLogs::default()),
+        Box::new(CrashDumps::default()),
+        Box::new(InternetCache::default()),
+        Box::new(NvidiaShaders::default()),
+    ]
 }
 
 #[cfg(test)]
@@ -26,6 +37,17 @@ mod tests {
     #[test]
     fn order_follows_the_powershell_catalog() {
         let ids: Vec<String> = targets().iter().map(|t| t.meta().id.clone()).collect();
-        assert_eq!(ids, ["directx-shaders", "thumbnails", "temp-files"]);
+        assert_eq!(
+            ids,
+            [
+                "directx-shaders",
+                "thumbnails",
+                "temp-files",
+                "windows-logs",
+                "crash-dumps",
+                "ie-cache",
+                "nvidia-shaders"
+            ]
+        );
     }
 }
