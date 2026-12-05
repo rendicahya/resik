@@ -55,8 +55,8 @@ input is redirected, cleanup requires --force.
 
 recycle-bin and screenshots delete files that cannot be recovered and are
 never chosen by --all or by \"select all\".
-windows-logs needs administrator rights, and temp-files includes
-%WINDIR%\\Temp only with them; Resik never elevates itself.",
+windows-update and windows-logs need administrator rights, and temp-files
+includes %WINDIR%\\Temp only with them; Resik never elevates itself.",
         option_lines.join("\n"),
         target_lines.join("\n")
     )

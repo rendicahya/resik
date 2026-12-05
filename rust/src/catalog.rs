@@ -3,9 +3,9 @@
 
 use crate::model::Target;
 use crate::targets::{
-    internet_cache::InternetCache, memory_dumps::CrashDumps, nvidia::NvidiaShaders, recycle_bin::RecycleBin,
-    screenshots::Screenshots, shader_cache::ShaderCache, temp_files::TempFiles, thumbnail_cache::ThumbnailCache,
-    windows_logs::WindowsLogs,
+    delivery_optimization::DeliveryOptimization, internet_cache::InternetCache, memory_dumps::CrashDumps,
+    nvidia::NvidiaShaders, recycle_bin::RecycleBin, screenshots::Screenshots, shader_cache::ShaderCache,
+    temp_files::TempFiles, thumbnail_cache::ThumbnailCache, windows_logs::WindowsLogs, windows_update::WindowsUpdate,
 };
 
 pub fn targets() -> Vec<Box<dyn Target>> {
@@ -15,7 +15,9 @@ pub fn targets() -> Vec<Box<dyn Target>> {
         Box::new(ThumbnailCache::default()),
         Box::new(TempFiles::default()),
         Box::new(Screenshots::default()),
+        Box::new(WindowsUpdate::default()),
         Box::new(WindowsLogs::default()),
+        Box::new(DeliveryOptimization::default()),
         Box::new(CrashDumps::default()),
         Box::new(InternetCache::default()),
         Box::new(NvidiaShaders::default()),
@@ -48,7 +50,9 @@ mod tests {
                 "thumbnails",
                 "temp-files",
                 "screenshots",
+                "windows-update",
                 "windows-logs",
+                "delivery-optimization",
                 "crash-dumps",
                 "ie-cache",
                 "nvidia-shaders"
