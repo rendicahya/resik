@@ -42,6 +42,8 @@ pub const FOLDERID_PROGRAM_FILES: Guid =
     guid(0x905E63B6, 0xC1BF, 0x494E, [0xB2, 0x9C, 0x65, 0xB7, 0x32, 0xD3, 0xD2, 0x1A]);
 pub const FOLDERID_PROGRAM_FILES_X86: Guid =
     guid(0x7C5A40EF, 0xA0FB, 0x4BFC, [0x87, 0x4A, 0xC0, 0xF2, 0xE0, 0xB9, 0xFA, 0x8E]);
+pub const FOLDERID_SCREENSHOTS: Guid =
+    guid(0xB7BEDE81, 0xDF94, 0x4682, [0xA7, 0xD8, 0x57, 0xA5, 0x26, 0x20, 0xB8, 0x6F]);
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -71,8 +73,14 @@ struct ConsoleScreenBufferInfo {
 
 const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
 const TOKEN_QUERY: u32 = 0x0008;
+const TOKEN_USER_CLASS: i32 = 1;
 const TOKEN_ELEVATION_CLASS: i32 = 20;
+const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
+// SHEmptyRecycleBin flags (shellapi.h).
+const SHERB_NOCONFIRMATION: u32 = 0x1;
+const SHERB_NOPROGRESSUI: u32 = 0x2;
+const SHERB_NOSOUND: u32 = 0x4;
 
 pub type ControlHandler = unsafe extern "system" fn(u32) -> Bool;
 
@@ -91,17 +99,20 @@ unsafe extern "system" {
     fn SetConsoleCtrlHandler(handler: Option<ControlHandler>, add: Bool) -> Bool;
     fn GetCurrentProcess() -> Handle;
     fn CloseHandle(handle: Handle) -> Bool;
+    fn LocalFree(memory: *mut c_void) -> *mut c_void;
 }
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> Bool;
     fn GetTokenInformation(token: Handle, class: i32, info: *mut c_void, length: u32, returned: *mut u32) -> Bool;
+    fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> Bool;
 }
 
 #[link(name = "shell32")]
 unsafe extern "system" {
     fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: Handle, path: *mut *mut u16) -> i32;
+    fn SHEmptyRecycleBinW(window: Handle, root: *const u16, flags: u32) -> i32;
 }
 
 #[link(name = "ole32")]
@@ -131,6 +142,18 @@ pub fn known_folder(id: &Guid) -> Option<String> {
         };
         CoTaskMemFree(path.cast());
         result.filter(|p| !p.is_empty())
+    }
+}
+
+/// A NUL-terminated UTF-16 string, as an owned String.
+///
+/// # Safety
+/// `text` must point at a NUL-terminated UTF-16 string.
+unsafe fn from_wide_ptr(text: *const u16) -> String {
+    // SAFETY: the caller guarantees a NUL terminator.
+    unsafe {
+        let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+        OsString::from_wide(std::slice::from_raw_parts(text, len)).to_string_lossy().into_owned()
     }
 }
 
@@ -238,6 +261,68 @@ pub fn is_administrator() -> bool {
     }
 }
 
+/// The current user's SID, such as `S-1-5-21-...`.
+pub fn current_user_sid() -> Option<String> {
+    // SAFETY: the token handle is closed before returning; the buffer is
+    // large enough for a TOKEN_USER (its first field points at the SID inside
+    // the same buffer); the string from ConvertSidToStringSidW is freed with
+    // LocalFree.
+    unsafe {
+        let mut token: Handle = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        let mut buffer = [0u64; 64];
+        let mut length = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TOKEN_USER_CLASS,
+            buffer.as_mut_ptr().cast(),
+            std::mem::size_of_val(&buffer) as u32,
+            &mut length,
+        );
+        CloseHandle(token);
+        if ok == 0 {
+            return None;
+        }
+        let sid = *buffer.as_ptr().cast::<*mut c_void>();
+        let mut text: *mut u16 = null_mut();
+        if ConvertSidToStringSidW(sid, &mut text) == 0 || text.is_null() {
+            return None;
+        }
+        let result = from_wide_ptr(text);
+        LocalFree(text.cast());
+        Some(result)
+    }
+}
+
+/// The roots (`C:\`) of the fixed and removable drives.
+pub fn local_drive_roots() -> Vec<String> {
+    // SAFETY: no arguments.
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|bit| mask & (1 << bit) != 0)
+        .map(|bit| format!("{}:\\", (b'A' + bit) as char))
+        .filter(|root| {
+            let root_wide = wide(root);
+            // SAFETY: `root_wide` is NUL-terminated.
+            let kind = unsafe { GetDriveTypeW(root_wide.as_ptr()) };
+            kind == DRIVE_FIXED || kind == DRIVE_REMOVABLE
+        })
+        .collect()
+}
+
+/// Empties the Recycle Bin of every drive, the way PowerShell's
+/// `Clear-RecycleBin -Force` does: no confirmation, progress window, or
+/// sound. Returns the HRESULT, which is also a failure when the bin was
+/// already empty.
+pub fn empty_recycle_bin() -> i32 {
+    // SAFETY: null window and root (all drives) are documented arguments.
+    unsafe {
+        SHEmptyRecycleBinW(null_mut(), std::ptr::null(), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND)
+    }
+}
+
 /// Adds a console control (Ctrl+C) handler for the life of the program.
 pub fn add_control_handler(handler: ControlHandler) {
     // SAFETY: `handler` is a plain function that lives for the program.
@@ -308,6 +393,18 @@ mod tests {
         let system = env("SystemDrive");
         assert!(free_space(&format!(r"{system}\Windows")).is_some());
         assert!(drive_space().iter().any(|d| eq_ignore_case(&d.name, &system)));
+    }
+
+    #[test]
+    fn current_user_has_a_sid() {
+        let sid = current_user_sid().unwrap();
+        assert!(sid.starts_with("S-1-5-"), "{sid}");
+    }
+
+    #[test]
+    fn local_drives_include_the_system_drive() {
+        let system = format!(r"{}\", env("SystemDrive"));
+        assert!(local_drive_roots().iter().any(|root| eq_ignore_case(root, &system)));
     }
 
     #[test]

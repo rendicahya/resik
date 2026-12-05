@@ -6,6 +6,8 @@ pub mod app_cache;
 pub mod internet_cache;
 pub mod memory_dumps;
 pub mod nvidia;
+pub mod recycle_bin;
+pub mod screenshots;
 pub mod shader_cache;
 pub mod temp_files;
 pub mod thumbnail_cache;

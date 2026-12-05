@@ -3,15 +3,18 @@
 
 use crate::model::Target;
 use crate::targets::{
-    internet_cache::InternetCache, memory_dumps::CrashDumps, nvidia::NvidiaShaders, shader_cache::ShaderCache,
-    temp_files::TempFiles, thumbnail_cache::ThumbnailCache, windows_logs::WindowsLogs,
+    internet_cache::InternetCache, memory_dumps::CrashDumps, nvidia::NvidiaShaders, recycle_bin::RecycleBin,
+    screenshots::Screenshots, shader_cache::ShaderCache, temp_files::TempFiles, thumbnail_cache::ThumbnailCache,
+    windows_logs::WindowsLogs,
 };
 
 pub fn targets() -> Vec<Box<dyn Target>> {
     vec![
+        Box::new(RecycleBin::default()),
         Box::new(ShaderCache::default()),
         Box::new(ThumbnailCache::default()),
         Box::new(TempFiles::default()),
+        Box::new(Screenshots::default()),
         Box::new(WindowsLogs::default()),
         Box::new(CrashDumps::default()),
         Box::new(InternetCache::default()),
@@ -40,9 +43,11 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "recycle-bin",
                 "directx-shaders",
                 "thumbnails",
                 "temp-files",
+                "screenshots",
                 "windows-logs",
                 "crash-dumps",
                 "ie-cache",

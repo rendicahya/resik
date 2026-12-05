@@ -14,15 +14,15 @@ use crate::model::{CleanContext, CleanOutcome, Operation, Status, Target, Target
 use crate::native::{self, RunStatus};
 use crate::util::{eq_ignore_case, full_path};
 
-fn signed(bytes: u64) -> i64 {
+pub fn signed(bytes: u64) -> i64 {
     i64::try_from(bytes).unwrap_or(i64::MAX)
 }
 
-fn change(before: Option<u64>, after: Option<u64>) -> Option<i64> {
+pub fn change(before: Option<u64>, after: Option<u64>) -> Option<i64> {
     Some(signed(after?) - signed(before?))
 }
 
-fn reduction(before: &Size, after: &Size) -> Option<i64> {
+pub fn reduction(before: &Size, after: &Size) -> Option<i64> {
     (before.unreadable == 0 && after.unreadable == 0).then(|| signed(before.bytes) - signed(after.bytes))
 }
 

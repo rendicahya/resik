@@ -134,7 +134,7 @@ pub struct Size {
 }
 
 impl Size {
-    fn add(&mut self, other: Size) {
+    pub fn add(&mut self, other: Size) {
         self.bytes += other.bytes;
         self.files += other.files;
         self.unreadable += other.unreadable;
