@@ -51,6 +51,24 @@ impl Drop for TempDir {
     }
 }
 
+/// Sets the creation and last-write times of a file or folder `days` days
+/// back (negative for the future).
+pub fn set_age(path: &Path, days: i64) {
+    use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+    use std::time::{Duration, SystemTime};
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000; // needed to open a folder
+    let now = SystemTime::now();
+    let offset = Duration::from_secs(days.unsigned_abs() * 86_400);
+    let time = if days >= 0 { now - offset } else { now + offset };
+    let file = fs::OpenOptions::new()
+        .access_mode(FILE_WRITE_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .unwrap();
+    file.set_times(fs::FileTimes::new().set_created(time).set_modified(time)).unwrap();
+}
+
 /// Creates a directory junction `link` pointing at `target` (no privileges
 /// needed, unlike symbolic links).
 pub fn junction(link: &Path, target: &Path) {

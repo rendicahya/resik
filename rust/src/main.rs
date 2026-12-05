@@ -18,6 +18,7 @@ mod model;
 mod native;
 mod report;
 mod selection;
+mod targets;
 mod util;
 mod win;
 

@@ -170,6 +170,18 @@ pub struct CleanOutcome {
     pub free_space_change_bytes: Option<i64>,
 }
 
+impl CleanOutcome {
+    /// Nothing was there to clean; nothing was measured.
+    pub fn skipped(details: &str) -> Self {
+        CleanOutcome {
+            status: Status::Skipped,
+            details: details.to_string(),
+            measured_bytes: None,
+            free_space_change_bytes: None,
+        }
+    }
+}
+
 /// A cleanup target.
 ///
 /// `detect` and `analyze` must not modify anything on disk; they may run on

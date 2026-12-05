@@ -211,14 +211,11 @@ pub struct AgedFileLocation {
 }
 
 impl AgedFileLocation {
-    /// The protected paths that apply: all of them, minus the location
-    /// itself when it allows a protected root.
-    fn protection(&self) -> Vec<String> {
+    /// The protected paths that apply: `all`, minus the location itself when
+    /// it allows a protected root.
+    fn protection(&self, all: &[String]) -> Vec<String> {
         let full = full_path(&self.path).unwrap_or_default();
-        filesystem::protected_paths()
-            .into_iter()
-            .filter(|p| !(self.allow_protected_root && eq_ignore_case(p, &full)))
-            .collect()
+        all.iter().filter(|p| !(self.allow_protected_root && eq_ignore_case(p, &full))).cloned().collect()
     }
 }
 
@@ -243,8 +240,19 @@ pub fn measured_aged_deletion(
     label: &str,
     in_use_hint: &str,
 ) -> Result<CleanOutcome, String> {
+    measured_aged_deletion_with(locations, label, in_use_hint, &filesystem::protected_paths())
+}
+
+/// `measured_aged_deletion` with the protected paths given, so tests can
+/// protect their own folders.
+pub fn measured_aged_deletion_with(
+    locations: &[AgedFileLocation],
+    label: &str,
+    in_use_hint: &str,
+    protected: &[String],
+) -> Result<CleanOutcome, String> {
     for place in locations {
-        if let Some(issue) = filesystem::path_safety_issue(&place.path, &place.protection()) {
+        if let Some(issue) = filesystem::path_safety_issue(&place.path, &place.protection(protected)) {
             return Err(format!("Refusing to clean {label}: {issue}"));
         }
     }
@@ -258,7 +266,7 @@ pub fn measured_aged_deletion(
     let (mut removed_bytes, mut removed_files, mut removed_folders) = (0u64, 0u64, 0u64);
     let free_before = crate::win::free_space(&first.path);
     for place in locations {
-        let protection = place.protection();
+        let protection = place.protection(protected);
         let found = deletion::find_aged_files(Path::new(&place.path), place.before, &place.include, place.recurse);
         match deletion::remove_aged_files(&found.files, &place.path, &protection) {
             Ok(removal) => {
