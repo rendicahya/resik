@@ -5,7 +5,9 @@
 pub mod app_cache;
 pub mod bun;
 pub mod chromium;
+pub mod composer;
 pub mod conda;
+pub mod dart;
 pub mod defender;
 pub mod delivery_optimization;
 pub mod deno;
@@ -13,6 +15,7 @@ pub mod disk_cleanup;
 pub mod edge;
 pub mod error_reports;
 pub mod firefox;
+pub mod go;
 pub mod huggingface;
 pub mod internet_cache;
 pub mod memory_dumps;

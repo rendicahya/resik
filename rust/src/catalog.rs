@@ -5,13 +5,16 @@ use crate::model::Target;
 use crate::targets::{
     bun::Bun,
     chromium::{self, ChromiumTarget},
+    composer::Composer,
     conda::Conda,
+    dart::Dart,
     defender::defender,
     delivery_optimization::DeliveryOptimization,
     deno::Deno,
     edge::EdgeProfile,
     error_reports::error_reports,
     firefox::firefox,
+    go::{go_build, go_modules},
     huggingface::HuggingFace,
     internet_cache::InternetCache,
     memory_dumps::{CrashDumps, memory_dumps},
@@ -79,6 +82,10 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     targets.push(Box::new(Bun::default()));
     targets.push(Box::new(NodeGyp::default()));
     targets.push(Box::new(Deno::default()));
+    targets.push(Box::new(Composer::default()));
+    targets.push(Box::new(go_build()));
+    targets.push(Box::new(go_modules()));
+    targets.push(Box::new(Dart::default()));
     targets.push(Box::new(netbeans()));
     targets
 }
@@ -160,6 +167,10 @@ mod tests {
                 "bun",
                 "node-gyp",
                 "deno",
+                "composer",
+                "go-build",
+                "go-modules",
+                "dart",
                 "netbeans-cache"
             ]
         );
