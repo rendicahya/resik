@@ -23,6 +23,7 @@ use crate::targets::{
     npm::Npm,
     nvidia::NvidiaShaders,
     pip::Pip,
+    playwright::Playwright,
     pnpm::Pnpm,
     poetry::Poetry,
     pytorch::{torch_inductor, triton},
@@ -86,6 +87,7 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     targets.push(Box::new(go_build()));
     targets.push(Box::new(go_modules()));
     targets.push(Box::new(Dart::default()));
+    targets.push(Box::new(Playwright::default()));
     targets.push(Box::new(netbeans()));
     targets
 }
@@ -171,6 +173,7 @@ mod tests {
                 "go-build",
                 "go-modules",
                 "dart",
+                "playwright",
                 "netbeans-cache"
             ]
         );

@@ -24,6 +24,7 @@ pub mod node_gyp;
 pub mod npm;
 pub mod nvidia;
 pub mod pip;
+pub mod playwright;
 pub mod pnpm;
 pub mod poetry;
 pub mod pytorch;
