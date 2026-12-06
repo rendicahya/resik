@@ -10,12 +10,14 @@ use crate::targets::{
     edge::EdgeProfile,
     error_reports::error_reports,
     firefox::firefox,
+    huggingface::HuggingFace,
     internet_cache::InternetCache,
     memory_dumps::{CrashDumps, memory_dumps},
     netbeans::netbeans,
     nvidia::NvidiaShaders,
     pip::Pip,
     poetry::Poetry,
+    pytorch::{torch_inductor, triton},
     recycle_bin::RecycleBin,
     screenshots::Screenshots,
     shader_cache::ShaderCache,
@@ -62,6 +64,9 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     targets.push(Box::new(Pip::default()));
     targets.push(Box::new(Poetry::default()));
     targets.push(Box::new(Conda::default()));
+    targets.push(Box::new(HuggingFace::default()));
+    targets.push(Box::new(torch_inductor()));
+    targets.push(Box::new(triton()));
     targets.push(Box::new(netbeans()));
     targets
 }
@@ -134,6 +139,9 @@ mod tests {
                 "pip",
                 "poetry",
                 "conda",
+                "huggingface",
+                "torch-inductor",
+                "triton",
                 "netbeans-cache"
             ]
         );
