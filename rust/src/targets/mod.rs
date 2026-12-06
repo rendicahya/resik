@@ -3,9 +3,11 @@
 //! header).
 
 pub mod app_cache;
+pub mod chromium;
 pub mod defender;
 pub mod delivery_optimization;
 pub mod disk_cleanup;
+pub mod edge;
 pub mod error_reports;
 pub mod internet_cache;
 pub mod memory_dumps;

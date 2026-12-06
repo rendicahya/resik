@@ -16,6 +16,7 @@ mod deletion;
 mod filesystem;
 mod model;
 mod native;
+mod process;
 mod report;
 mod selection;
 mod targets;

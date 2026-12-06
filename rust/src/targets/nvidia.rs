@@ -80,15 +80,15 @@ impl Target for NvidiaShaders {
     }
 
     fn analyze(&self) -> Result<Analysis, String> {
-        Ok(app_cache::folder_analysis(&self.folders()?, PLACE))
+        Ok(app_cache::folder_analysis(&self.folders()?, PLACE, None))
     }
 
     fn can_clean(&self) -> bool {
         true
     }
 
-    fn clean(&self, _context: &CleanContext) -> Result<CleanOutcome, String> {
-        app_cache::folder_cleanup(&self.folders()?, PLACE, PLACE)
+    fn clean(&self, context: &CleanContext) -> Result<CleanOutcome, String> {
+        app_cache::folder_cleanup(&self.folders()?, PLACE, PLACE, None, context, false)
     }
 }
 

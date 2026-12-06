@@ -29,6 +29,13 @@ pub fn parse_confirmation(answer: Option<&str>) -> bool {
     matches!(answer.map(|a| a.trim().to_lowercase()).as_deref(), Some("y" | "yes"))
 }
 
+/// Asks a yes/no question on the console, like Read-ResikConfirmation; only
+/// "y" or "yes" confirms. Targets call it from `clean` only when their
+/// context has `can_prompt`.
+pub fn confirm(prompt: &str) -> bool {
+    parse_confirmation(ConsoleHost.read_line(prompt).as_deref())
+}
+
 pub trait Host {
     fn write_line(&mut self, line: &str);
     /// Writes "resik: <message>" to standard error.

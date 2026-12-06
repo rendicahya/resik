@@ -3,8 +3,10 @@
 
 use crate::model::Target;
 use crate::targets::{
+    chromium::{self, ChromiumTarget},
     defender::defender,
     delivery_optimization::DeliveryOptimization,
+    edge::EdgeProfile,
     error_reports::error_reports,
     internet_cache::InternetCache,
     memory_dumps::{CrashDumps, memory_dumps},
@@ -20,7 +22,8 @@ use crate::targets::{
 };
 
 pub fn targets() -> Vec<Box<dyn Target>> {
-    vec![
+    let browser = |id: &'static str| chromium::browser_targets(id).into_iter().map(|t| Box::new(t) as Box<dyn Target>);
+    let mut targets: Vec<Box<dyn Target>> = vec![
         Box::new(RecycleBin::default()),
         Box::new(ShaderCache::default()),
         Box::new(ThumbnailCache::default()),
@@ -35,9 +38,18 @@ pub fn targets() -> Vec<Box<dyn Target>> {
         Box::new(CrashDumps::default()),
         Box::new(windows_setup_files()),
         Box::new(windows_old()),
-        Box::new(InternetCache::default()),
-        Box::new(NvidiaShaders::default()),
-    ]
+    ];
+    targets.extend(browser("edge"));
+    targets.push(Box::new(EdgeProfile::default()));
+    targets.push(Box::new(InternetCache::default()));
+    targets.push(Box::new(NvidiaShaders::default()));
+    for id in ["chrome", "brave", "comet", "vivaldi"] {
+        targets.extend(browser(id));
+    }
+    for id in chromium::APP_IDS {
+        targets.push(Box::new(ChromiumTarget::new(id, None)));
+    }
+    targets
 }
 
 #[cfg(test)]
@@ -75,8 +87,33 @@ mod tests {
                 "crash-dumps",
                 "windows-setup-files",
                 "windows-old",
+                "edge-cache",
+                "edge-code-cache",
+                "edge-gpu-cache",
+                "edge-service-workers",
+                "edge-profile",
                 "ie-cache",
-                "nvidia-shaders"
+                "nvidia-shaders",
+                "chrome-cache",
+                "chrome-code-cache",
+                "chrome-gpu-cache",
+                "chrome-service-workers",
+                "brave-cache",
+                "brave-code-cache",
+                "brave-gpu-cache",
+                "brave-service-workers",
+                "comet-cache",
+                "comet-code-cache",
+                "comet-gpu-cache",
+                "comet-service-workers",
+                "vivaldi-cache",
+                "vivaldi-code-cache",
+                "vivaldi-gpu-cache",
+                "vivaldi-service-workers",
+                "claude-desktop-cache",
+                "clickup-cache",
+                "vscode-cache",
+                "play-games-cache"
             ]
         );
     }

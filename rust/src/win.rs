@@ -102,6 +102,40 @@ unsafe extern "system" {
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
 }
 
+// Processes (tlhelp32.h, winnt.h).
+const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+#[cfg(not(test))]
+const PROCESS_TERMINATE: u32 = 0x0001;
+const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+const MAX_PATH: usize = 260;
+
+#[repr(C)]
+struct ProcessEntry32W {
+    size: u32,
+    usage: u32,
+    process_id: u32,
+    default_heap_id: usize,
+    module_id: u32,
+    threads: u32,
+    parent_process_id: u32,
+    priority_class_base: i32,
+    flags: u32,
+    exe_file: [u16; MAX_PATH],
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> Handle;
+    fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry32W) -> Bool;
+    fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry32W) -> Bool;
+    fn ProcessIdToSessionId(process_id: u32, session_id: *mut u32) -> Bool;
+    fn OpenProcess(access: u32, inherit: Bool, process_id: u32) -> Handle;
+    fn QueryFullProcessImageNameW(process: Handle, flags: u32, name: *mut u16, size: *mut u32) -> Bool;
+    #[cfg(not(test))]
+    fn TerminateProcess(process: Handle, exit_code: u32) -> Bool;
+}
+
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> Bool;
@@ -533,6 +567,89 @@ pub fn empty_recycle_bin() -> i32 {
 pub fn add_control_handler(handler: ControlHandler) {
     // SAFETY: `handler` is a plain function that lives for the program.
     unsafe { SetConsoleCtrlHandler(Some(handler), 1) };
+}
+
+/// A running process, from a process snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessInfo {
+    pub id: u32,
+    pub parent_id: u32,
+    /// The executable's file name, such as `chrome.exe`.
+    pub exe_name: String,
+}
+
+/// Every running process (CreateToolhelp32Snapshot).
+pub fn processes() -> Vec<ProcessInfo> {
+    let mut found = Vec::new();
+    // SAFETY: the snapshot handle is closed before returning; `entry.size` is
+    // set to the structure's size as Process32FirstW requires, and
+    // `exe_file` is NUL-terminated by the API.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
+            return found;
+        }
+        let mut entry: ProcessEntry32W = std::mem::zeroed();
+        entry.size = std::mem::size_of::<ProcessEntry32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            let length = entry.exe_file.iter().position(|&c| c == 0).unwrap_or(MAX_PATH);
+            found.push(ProcessInfo {
+                id: entry.process_id,
+                parent_id: entry.parent_process_id,
+                exe_name: OsString::from_wide(&entry.exe_file[..length]).to_string_lossy().into_owned(),
+            });
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    found
+}
+
+/// The Windows session (signed-in user session) a process runs in.
+pub fn process_session(process_id: u32) -> Option<u32> {
+    let mut session = 0u32;
+    // SAFETY: `session` is a valid u32 to write to.
+    (unsafe { ProcessIdToSessionId(process_id, &mut session) } != 0).then_some(session)
+}
+
+/// The full path of a process's executable, when it can be read.
+pub fn process_path(process_id: u32) -> Option<String> {
+    // SAFETY: the process handle is closed before returning; `size` holds
+    // the buffer's length in characters and receives the path's length.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
+        if process.is_null() {
+            return None;
+        }
+        let mut buffer = vec![0u16; 32768];
+        let mut size = buffer.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut size);
+        CloseHandle(process);
+        (ok != 0).then(|| OsString::from_wide(&buffer[..size as usize]).to_string_lossy().into_owned())
+    }
+}
+
+/// Stops a process at once, like `Stop-Process -Force`; false when it could
+/// not be opened or stopped.
+#[cfg(not(test))]
+pub fn terminate_process(process_id: u32) -> bool {
+    // SAFETY: the process handle is closed before returning.
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, process_id);
+        if process.is_null() {
+            return false;
+        }
+        let ok = TerminateProcess(process, 1);
+        CloseHandle(process);
+        ok != 0
+    }
+}
+
+/// Tests never stop a real process.
+#[cfg(test)]
+pub fn terminate_process(_process_id: u32) -> bool {
+    false
 }
 
 /// `%SystemRoot%\System32`.
