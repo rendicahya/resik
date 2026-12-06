@@ -193,7 +193,10 @@ impl Tools {
         working_directory: Option<&Path>,
     ) -> NativeRun {
         match &self.run {
-            Some(runner) => runner(file_path, arguments),
+            Some(runner) => {
+                note_working_directory(working_directory);
+                runner(file_path, arguments)
+            }
             None => {
                 self.check_real(&format!("running {}", file_path.display()));
                 run(file_path, arguments, timeout, working_directory)
@@ -208,6 +211,18 @@ impl Tools {
         }
         self.run.as_deref()
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static WORKING_DIRECTORIES: std::cell::RefCell<Vec<Option<PathBuf>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// In test builds, records the working directory a faked run was given, so
+/// tests can check it (`testing::working_directories`).
+pub fn note_working_directory(_folder: Option<&Path>) {
+    #[cfg(test)]
+    WORKING_DIRECTORIES.with(|w| w.borrow_mut().push(_folder.map(Path::to_path_buf)));
 }
 
 /// The one non-empty line a successful run printed, trimmed; an error when
@@ -425,6 +440,11 @@ pub mod testing {
             real: false,
         };
         (tools, calls)
+    }
+
+    /// The working directories of the faked runs on this thread so far.
+    pub fn working_directories() -> Vec<Option<PathBuf>> {
+        WORKING_DIRECTORIES.with(|w| w.borrow().clone())
     }
 
     /// The calls whose arguments contain `argument`.

@@ -72,7 +72,10 @@ impl<'a> MeasuredCommand<'a> {
         let before = can_measure.then(|| filesystem::measure_path_set(&self.measure_paths));
         let free_before = free_space_at.as_deref().and_then(crate::win::free_space);
         let run = match self.runner {
-            Some(runner) => runner(self.file_path, self.arguments),
+            Some(runner) => {
+                native::note_working_directory(self.working_directory.as_deref());
+                runner(self.file_path, self.arguments)
+            }
             None => native::run(self.file_path, self.arguments, self.timeout, self.working_directory.as_deref()),
         };
         let after = can_measure.then(|| filesystem::measure_path_set(&self.measure_paths));

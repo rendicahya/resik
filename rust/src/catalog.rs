@@ -3,10 +3,12 @@
 
 use crate::model::Target;
 use crate::targets::{
+    bun::Bun,
     chromium::{self, ChromiumTarget},
     conda::Conda,
     defender::defender,
     delivery_optimization::DeliveryOptimization,
+    deno::Deno,
     edge::EdgeProfile,
     error_reports::error_reports,
     firefox::firefox,
@@ -14,8 +16,11 @@ use crate::targets::{
     internet_cache::InternetCache,
     memory_dumps::{CrashDumps, memory_dumps},
     netbeans::netbeans,
+    node_gyp::NodeGyp,
+    npm::Npm,
     nvidia::NvidiaShaders,
     pip::Pip,
+    pnpm::Pnpm,
     poetry::Poetry,
     pytorch::{torch_inductor, triton},
     recycle_bin::RecycleBin,
@@ -27,6 +32,7 @@ use crate::targets::{
     windows_logs::WindowsLogs,
     windows_setup::{windows_old, windows_setup_files},
     windows_update::WindowsUpdate,
+    yarn::Yarn,
     zotero::zotero,
 };
 
@@ -67,6 +73,12 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     targets.push(Box::new(HuggingFace::default()));
     targets.push(Box::new(torch_inductor()));
     targets.push(Box::new(triton()));
+    targets.push(Box::new(Npm::default()));
+    targets.push(Box::new(Pnpm::default()));
+    targets.push(Box::new(Yarn::default()));
+    targets.push(Box::new(Bun::default()));
+    targets.push(Box::new(NodeGyp::default()));
+    targets.push(Box::new(Deno::default()));
     targets.push(Box::new(netbeans()));
     targets
 }
@@ -142,6 +154,12 @@ mod tests {
                 "huggingface",
                 "torch-inductor",
                 "triton",
+                "npm",
+                "pnpm",
+                "yarn",
+                "bun",
+                "node-gyp",
+                "deno",
                 "netbeans-cache"
             ]
         );
