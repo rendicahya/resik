@@ -71,6 +71,21 @@ impl NativeRun {
             duration: Duration::ZERO,
         }
     }
+
+    /// The same run with `stdout` as its output, for test runners.
+    #[cfg(test)]
+    pub fn with_stdout(mut self, stdout: &str) -> NativeRun {
+        self.stdout = stdout.to_string();
+        self
+    }
+
+    /// A failed run with the given status, message, and stderr, for test runners.
+    #[cfg(test)]
+    pub fn failed(file_path: &Path, arguments: &[&str], status: RunStatus, message: &str, stderr: &str) -> NativeRun {
+        let mut run = NativeRun::fake(file_path, arguments, status, stderr);
+        run.message = message.to_string();
+        run
+    }
 }
 
 /// The full path of the first `<name><extension>` found on PATH, or `None`.
@@ -100,6 +115,112 @@ pub fn resolve_executable(name: &str, extension: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Every `<name><extension>` on PATH, in PATH order, like
+/// `Get-Command -All`; the current folder is never searched.
+pub fn resolve_all(name: &str, extension: &str) -> Vec<PathBuf> {
+    let file_name = format!("{name}{extension}");
+    let mut found: Vec<PathBuf> = Vec::new();
+    for entry in std::env::var("PATH").unwrap_or_default().split(';') {
+        let folder = expand_env_vars(entry.trim().trim_matches('"'));
+        if folder.is_empty() || !Path::new(&folder).has_root() {
+            continue;
+        }
+        let candidate = Path::new(&folder).join(&file_name);
+        if candidate.is_file()
+            && let Ok(path) = std::path::absolute(&candidate)
+            && !found.iter().any(|f| crate::util::eq_ignore_case(&f.to_string_lossy(), &path.to_string_lossy()))
+        {
+            found.push(path);
+        }
+    }
+    found
+}
+
+pub type ResolveFn = dyn Fn(&str, &str) -> Vec<PathBuf> + Send + Sync;
+
+/// How a target finds and runs its tool. Outside tests both fields are
+/// `None`: PATH (`resolve_all`) and `run`. Tests set them, as the PowerShell
+/// tests mock Resolve-ResikExecutable and Invoke-ResikNativeCommand; in test
+/// builds an unset field panics unless `real` is set (only by tests that
+/// first point the real tool at a temporary folder), so a test can never
+/// start a real tool by accident.
+#[derive(Default)]
+pub struct Tools {
+    /// All matches for a name and extension, in PATH order.
+    pub resolve: Option<Box<ResolveFn>>,
+    pub run: Option<Box<Runner>>,
+    pub real: bool,
+}
+
+impl Tools {
+    fn check_real(&self, what: &str) {
+        assert!(!cfg!(test) || self.real, "A test did not fake {what}.");
+    }
+
+    /// Every match on PATH, in order.
+    pub fn resolve_all(&self, name: &str, extension: &str) -> Vec<PathBuf> {
+        match &self.resolve {
+            Some(resolve) => resolve(name, extension),
+            None => {
+                self.check_real(&format!("finding {name}{extension}"));
+                resolve_all(name, extension)
+            }
+        }
+    }
+
+    /// The first match on PATH, like `resolve_executable`.
+    pub fn resolve(&self, name: &str, extension: &str) -> Option<PathBuf> {
+        match &self.resolve {
+            Some(resolve) => resolve(name, extension).into_iter().next(),
+            None => {
+                self.check_real(&format!("finding {name}{extension}"));
+                resolve_executable(name, extension)
+            }
+        }
+    }
+
+    pub fn run(&self, file_path: &Path, arguments: &[&str], timeout: Duration) -> NativeRun {
+        self.run_in(file_path, arguments, timeout, None)
+    }
+
+    pub fn run_in(
+        &self,
+        file_path: &Path,
+        arguments: &[&str],
+        timeout: Duration,
+        working_directory: Option<&Path>,
+    ) -> NativeRun {
+        match &self.run {
+            Some(runner) => runner(file_path, arguments),
+            None => {
+                self.check_real(&format!("running {}", file_path.display()));
+                run(file_path, arguments, timeout, working_directory)
+            }
+        }
+    }
+
+    /// The runner to give `MeasuredCommand`.
+    pub fn runner(&self) -> Option<&Runner> {
+        if self.run.is_none() {
+            self.check_real("a clean command");
+        }
+        self.run.as_deref()
+    }
+}
+
+/// The one non-empty line a successful run printed, trimmed; an error when
+/// the run failed or printed something else.
+pub fn single_line(run: &NativeRun) -> Result<String, String> {
+    if run.status != RunStatus::Success {
+        return Err(failure_message(run));
+    }
+    let lines: Vec<&str> = run.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    match lines.as_slice() {
+        [line] => Ok(line.to_string()),
+        _ => Err(format!("Unexpected output from '{}'.", run.command)),
+    }
 }
 
 /// cmd.exe re-parses the arguments of .cmd and .bat files, so only plain
@@ -271,6 +392,45 @@ pub fn failure_message(run: &NativeRun) -> String {
         message.push_str(last);
     }
     message
+}
+
+#[cfg(test)]
+pub mod testing {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// Each run as the file path followed by the arguments.
+    pub type Calls = Arc<Mutex<Vec<Vec<String>>>>;
+
+    /// Tools that find `found` (a name and the paths it resolves to) and
+    /// answer every run with `run`, recording the calls.
+    pub fn fake_tools(
+        found: &[(&str, &[&str])],
+        run: impl Fn(&Path, &[&str]) -> NativeRun + Send + Sync + 'static,
+    ) -> (Tools, Calls) {
+        let found: Vec<(String, Vec<PathBuf>)> =
+            found.iter().map(|(name, paths)| (name.to_string(), paths.iter().map(PathBuf::from).collect())).collect();
+        let calls: Calls = Arc::new(Mutex::new(Vec::new()));
+        let recorded = calls.clone();
+        let tools = Tools {
+            resolve: Some(Box::new(move |name, _extension| {
+                found.iter().find(|(n, _)| n == name).map(|(_, paths)| paths.clone()).unwrap_or_default()
+            })),
+            run: Some(Box::new(move |file, arguments| {
+                let mut call = vec![file.to_string_lossy().into_owned()];
+                call.extend(arguments.iter().map(|a| a.to_string()));
+                recorded.lock().unwrap().push(call);
+                run(file, arguments)
+            })),
+            real: false,
+        };
+        (tools, calls)
+    }
+
+    /// The calls whose arguments contain `argument`.
+    pub fn calls_with(calls: &Calls, argument: &str) -> Vec<Vec<String>> {
+        calls.lock().unwrap().iter().filter(|c| c[1..].iter().any(|a| a == argument)).cloned().collect()
+    }
 }
 
 #[cfg(test)]

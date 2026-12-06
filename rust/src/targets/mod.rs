@@ -4,6 +4,7 @@
 
 pub mod app_cache;
 pub mod chromium;
+pub mod conda;
 pub mod defender;
 pub mod delivery_optimization;
 pub mod disk_cleanup;
@@ -14,11 +15,14 @@ pub mod internet_cache;
 pub mod memory_dumps;
 pub mod netbeans;
 pub mod nvidia;
+pub mod pip;
+pub mod poetry;
 pub mod recycle_bin;
 pub mod screenshots;
 pub mod shader_cache;
 pub mod temp_files;
 pub mod thumbnail_cache;
+pub mod uv;
 pub mod windows_logs;
 pub mod windows_setup;
 pub mod windows_update;

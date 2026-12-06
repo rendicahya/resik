@@ -14,6 +14,7 @@ mod cli;
 mod console;
 mod deletion;
 mod filesystem;
+mod json;
 mod model;
 mod native;
 mod process;

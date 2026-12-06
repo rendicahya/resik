@@ -4,6 +4,7 @@
 use crate::model::Target;
 use crate::targets::{
     chromium::{self, ChromiumTarget},
+    conda::Conda,
     defender::defender,
     delivery_optimization::DeliveryOptimization,
     edge::EdgeProfile,
@@ -13,11 +14,14 @@ use crate::targets::{
     memory_dumps::{CrashDumps, memory_dumps},
     netbeans::netbeans,
     nvidia::NvidiaShaders,
+    pip::Pip,
+    poetry::Poetry,
     recycle_bin::RecycleBin,
     screenshots::Screenshots,
     shader_cache::ShaderCache,
     temp_files::TempFiles,
     thumbnail_cache::ThumbnailCache,
+    uv::Uv,
     windows_logs::WindowsLogs,
     windows_setup::{windows_old, windows_setup_files},
     windows_update::WindowsUpdate,
@@ -54,6 +58,10 @@ pub fn targets() -> Vec<Box<dyn Target>> {
         targets.push(Box::new(ChromiumTarget::new(id, None)));
     }
     targets.push(Box::new(zotero()));
+    targets.push(Box::new(Uv::default()));
+    targets.push(Box::new(Pip::default()));
+    targets.push(Box::new(Poetry::default()));
+    targets.push(Box::new(Conda::default()));
     targets.push(Box::new(netbeans()));
     targets
 }
@@ -122,6 +130,10 @@ mod tests {
                 "vscode-cache",
                 "play-games-cache",
                 "zotero-cache",
+                "uv",
+                "pip",
+                "poetry",
+                "conda",
                 "netbeans-cache"
             ]
         );

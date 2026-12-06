@@ -48,10 +48,16 @@ fn usage_errors_go_to_stderr_with_exit_code_2() {
 
 #[test]
 fn value_forms_reach_the_parser_unchanged() {
-    for arguments in [&["--only", "uv,pip"][..], &["--only=uv,pip"], &["-o", "uv,pip"]] {
+    for arguments in
+        [&["--only", "no-such-a,no-such-b"][..], &["--only=no-such-a,no-such-b"], &["-o", "no-such-a,no-such-b"]]
+    {
         let output = resik(arguments);
         assert_eq!(output.status.code(), Some(2));
-        assert!(stderr(&output).starts_with("resik: Unknown target ID(s): uv, pip."), "{}", stderr(&output));
+        assert!(
+            stderr(&output).starts_with("resik: Unknown target ID(s): no-such-a, no-such-b."),
+            "{}",
+            stderr(&output)
+        );
     }
 }
 

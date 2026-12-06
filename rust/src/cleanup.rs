@@ -104,6 +104,27 @@ impl<'a> MeasuredCommand<'a> {
     }
 }
 
+/// Combines the outcomes of several commands of one target (Poetry.ps1's
+/// Join-ResikPoetryOutcome): Success when all succeeded, Failed when all
+/// failed, else PartialSuccess. A total is reported only when every part was
+/// measured.
+pub fn join_outcomes(outcomes: &[CleanOutcome]) -> CleanOutcome {
+    let status = if outcomes.iter().all(|o| o.status == Status::Success) {
+        Status::Success
+    } else if outcomes.iter().all(|o| o.status == Status::Failed) {
+        Status::Failed
+    } else {
+        Status::PartialSuccess
+    };
+    let sum = |part: fn(&CleanOutcome) -> Option<i64>| outcomes.iter().map(part).sum::<Option<i64>>();
+    CleanOutcome {
+        status,
+        details: outcomes.iter().map(|o| o.details.as_str()).collect::<Vec<_>>().join("; "),
+        measured_bytes: sum(|o| o.measured_bytes),
+        free_space_change_bytes: sum(|o| o.free_space_change_bytes),
+    }
+}
+
 fn deletion_outcome(
     label: &str,
     before: Size,
