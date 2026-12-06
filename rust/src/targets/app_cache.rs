@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cleanup;
 use crate::filesystem;
-use crate::model::{Analysis, CleanContext, CleanOutcome, Detection};
+use crate::model::{Analysis, CleanContext, CleanOutcome, Detection, Target, TargetMeta};
 use crate::process::{AppControl, AppSpec};
 use crate::win;
 
@@ -103,4 +103,86 @@ pub fn folder_cleanup(
         hint = format!("Close {}, then try again.", app.spec.display_name);
     }
     cleanup::measured_folder_set_deletion(folders, label, &hint, remove_folder)
+}
+
+/// The folders directly in `root`, sorted by name (links included; callers
+/// pass them through `existing_folders`, which leaves links out).
+pub fn subfolders(root: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let mut found: Vec<(String, String)> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink()))
+        .map(|e| (e.file_name().to_string_lossy().to_lowercase(), e.path().to_string_lossy().into_owned()))
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, path)| path).collect()
+}
+
+/// A Firefox-style profile folder's caches: cache2 and startupCache in each
+/// folder directly in `root`.
+pub fn profile_caches(root: &str) -> Vec<String> {
+    subfolders(root)
+        .iter()
+        .flat_map(|profile| [super::join(profile, "cache2"), super::join(profile, "startupCache")])
+        .collect()
+}
+
+/// An app's cache folders in one folder under %LOCALAPPDATA%: the target
+/// pattern of Firefox.ps1, Zotero.ps1, and NetBeans.ps1. `candidates` lists
+/// the folders in the checked root; those that are real folders inside it
+/// are emptied (and deleted with `remove_folder`) after asking to close a
+/// running app.
+pub struct AppFolderTarget {
+    pub(super) meta: TargetMeta,
+    /// The root, relative to %LOCALAPPDATA%.
+    pub(super) relative_root: &'static str,
+    pub(super) app_name: &'static str,
+    pub(super) label: &'static str,
+    pub(super) consequence: &'static str,
+    pub(super) app: AppSpec,
+    pub(super) candidates: fn(&str) -> Vec<String>,
+    pub(super) remove_folder: bool,
+    /// %LOCALAPPDATA%, unless a test points it elsewhere.
+    pub(super) local_app_data: Option<String>,
+    pub(super) apps: AppControl,
+}
+
+impl AppFolderTarget {
+    fn root(&self) -> String {
+        let local = self.local_app_data.clone().unwrap_or_else(filesystem::local_app_data);
+        super::join(&local, self.relative_root)
+    }
+
+    /// Found again on every call rather than trusting the analysis.
+    fn folders(&self) -> Result<Vec<String>, String> {
+        let root = checked_app_root(&self.root(), self.app_name)?;
+        Ok(existing_folders(&(self.candidates)(&root), &root))
+    }
+
+    fn owning_app(&self) -> OwningApp<'_> {
+        OwningApp { spec: &self.app, control: &self.apps, consequence: self.consequence }
+    }
+}
+
+impl Target for AppFolderTarget {
+    fn meta(&self) -> &TargetMeta {
+        &self.meta
+    }
+
+    fn detect(&self) -> Result<Detection, String> {
+        Ok(app_root_detection(&self.root(), self.app_name))
+    }
+
+    fn analyze(&self) -> Result<Analysis, String> {
+        Ok(folder_analysis(&self.folders()?, &self.root(), Some(&self.owning_app())))
+    }
+
+    fn can_clean(&self) -> bool {
+        true
+    }
+
+    fn clean(&self, context: &CleanContext) -> Result<CleanOutcome, String> {
+        let folders = self.folders()?;
+        folder_cleanup(&folders, &self.root(), self.label, Some(&self.owning_app()), context, self.remove_folder)
+    }
 }

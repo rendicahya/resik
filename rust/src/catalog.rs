@@ -8,8 +8,10 @@ use crate::targets::{
     delivery_optimization::DeliveryOptimization,
     edge::EdgeProfile,
     error_reports::error_reports,
+    firefox::firefox,
     internet_cache::InternetCache,
     memory_dumps::{CrashDumps, memory_dumps},
+    netbeans::netbeans,
     nvidia::NvidiaShaders,
     recycle_bin::RecycleBin,
     screenshots::Screenshots,
@@ -19,6 +21,7 @@ use crate::targets::{
     windows_logs::WindowsLogs,
     windows_setup::{windows_old, windows_setup_files},
     windows_update::WindowsUpdate,
+    zotero::zotero,
 };
 
 pub fn targets() -> Vec<Box<dyn Target>> {
@@ -46,9 +49,12 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     for id in ["chrome", "brave", "comet", "vivaldi"] {
         targets.extend(browser(id));
     }
+    targets.push(Box::new(firefox()));
     for id in chromium::APP_IDS {
         targets.push(Box::new(ChromiumTarget::new(id, None)));
     }
+    targets.push(Box::new(zotero()));
+    targets.push(Box::new(netbeans()));
     targets
 }
 
@@ -110,10 +116,13 @@ mod tests {
                 "vivaldi-code-cache",
                 "vivaldi-gpu-cache",
                 "vivaldi-service-workers",
+                "firefox-cache",
                 "claude-desktop-cache",
                 "clickup-cache",
                 "vscode-cache",
-                "play-games-cache"
+                "play-games-cache",
+                "zotero-cache",
+                "netbeans-cache"
             ]
         );
     }

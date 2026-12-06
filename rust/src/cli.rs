@@ -58,7 +58,7 @@ cannot be recovered and are never chosen by --all or by \"select all\";
 neither are the *-service-workers browser parts.
 edge-profile asks before deleting, even with --force (unless you answered
 a), and removes nothing without a terminal.
-Browser and app targets ask to close the browser or app when it is
+Browser, app, and IDE targets ask to close the browser or app when it is
 running, even after a; without a terminal they are skipped.
 windows-update, windows-logs, defender, error-reports, memory-dumps,
 windows-setup-files, and windows-old need administrator rights, and
