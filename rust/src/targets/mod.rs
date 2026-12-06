@@ -29,6 +29,7 @@ pub mod pnpm;
 pub mod poetry;
 pub mod pytorch;
 pub mod recycle_bin;
+pub mod scoop;
 pub mod screenshots;
 pub mod shader_cache;
 pub mod temp_files;

@@ -28,6 +28,7 @@ use crate::targets::{
     poetry::Poetry,
     pytorch::{torch_inductor, triton},
     recycle_bin::RecycleBin,
+    scoop::{scoop_apps, scoop_cache, scoop_persist},
     screenshots::Screenshots,
     shader_cache::ShaderCache,
     temp_files::TempFiles,
@@ -88,6 +89,9 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     targets.push(Box::new(go_modules()));
     targets.push(Box::new(Dart::default()));
     targets.push(Box::new(Playwright::default()));
+    targets.push(Box::new(scoop_apps()));
+    targets.push(Box::new(scoop_cache()));
+    targets.push(Box::new(scoop_persist()));
     targets.push(Box::new(netbeans()));
     targets
 }
@@ -174,6 +178,9 @@ mod tests {
                 "go-modules",
                 "dart",
                 "playwright",
+                "scoop-apps",
+                "scoop-cache",
+                "scoop-persist",
                 "netbeans-cache"
             ]
         );
