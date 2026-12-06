@@ -4,6 +4,8 @@
 
 pub mod app_cache;
 pub mod bun;
+pub mod chocolatey;
+pub mod chocolatey_files;
 pub mod chromium;
 pub mod composer;
 pub mod conda;

@@ -652,6 +652,117 @@ pub fn terminate_process(_process_id: u32) -> bool {
     false
 }
 
+// version.dll is loaded from System32 at run time: the GNU toolchain ships no
+// import library for it.
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn LoadLibraryExW(name: *const u16, file: Handle, flags: u32) -> Handle;
+    fn GetProcAddress(module: Handle, name: *const u8) -> *mut c_void;
+}
+
+type GetFileVersionInfoSizeFn = unsafe extern "system" fn(*const u16, *mut u32) -> u32;
+type GetFileVersionInfoFn = unsafe extern "system" fn(*const u16, u32, u32, *mut c_void) -> Bool;
+type VerQueryValueFn = unsafe extern "system" fn(*const c_void, *const u16, *mut *mut c_void, *mut u32) -> Bool;
+
+struct VersionApi {
+    size: GetFileVersionInfoSizeFn,
+    info: GetFileVersionInfoFn,
+    query: VerQueryValueFn,
+}
+
+/// The three version.dll functions; the library stays loaded.
+fn version_api() -> Option<VersionApi> {
+    let name = wide("version.dll");
+    // SAFETY: `name` is NUL-terminated; each address comes from the named
+    // export of version.dll, whose signature matches the type it becomes.
+    unsafe {
+        let module = LoadLibraryExW(name.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if module.is_null() {
+            return None;
+        }
+        let find = |export: &[u8]| Some(GetProcAddress(module, export.as_ptr())).filter(|a| !a.is_null());
+        Some(VersionApi {
+            size: std::mem::transmute::<*mut c_void, GetFileVersionInfoSizeFn>(find(b"GetFileVersionInfoSizeW\0")?),
+            info: std::mem::transmute::<*mut c_void, GetFileVersionInfoFn>(find(b"GetFileVersionInfoW\0")?),
+            query: std::mem::transmute::<*mut c_void, VerQueryValueFn>(find(b"VerQueryValueW\0")?),
+        })
+    }
+}
+
+/// The parts of a file's version resource Resik reads, like .NET's
+/// FileVersionInfo.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileVersion {
+    pub product_major: u32,
+    pub file_description: String,
+    pub product_name: String,
+}
+
+/// The version resource of a file; all fields empty or zero when it has
+/// none, `None` when the file cannot be read.
+pub fn file_version(path: &str) -> Option<FileVersion> {
+    let api = version_api()?;
+    let file = wide(path);
+    let mut handle = 0u32;
+    // SAFETY: `file` is NUL-terminated; the buffer has the size Windows asked
+    // for, and every pointer VerQueryValueW returns points into it and is
+    // read only while it lives, within the length it reports.
+    unsafe {
+        let size = (api.size)(file.as_ptr(), &mut handle);
+        if size == 0 {
+            return std::path::Path::new(path).is_file().then(FileVersion::default);
+        }
+        let mut data = vec![0u8; size as usize];
+        if (api.info)(file.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let block: *const c_void = data.as_ptr().cast();
+        let query = |sub_block: &str| -> Option<(*const u8, u32)> {
+            let name = wide(sub_block);
+            let mut buffer: *mut c_void = null_mut();
+            let mut length = 0u32;
+            ((api.query)(block, name.as_ptr(), &mut buffer, &mut length) != 0 && !buffer.is_null())
+                .then_some((buffer as *const u8, length))
+        };
+        let mut version = FileVersion::default();
+        if let Some((fixed, length)) = query("\\")
+            && length >= 20
+        {
+            // VS_FIXEDFILEINFO: dwProductVersionMS is the fifth DWORD.
+            let product_ms = std::ptr::read_unaligned(fixed.add(16).cast::<u32>());
+            version.product_major = product_ms >> 16;
+        }
+        let text = |code_page: &str, key: &str| -> Option<String> {
+            let (pointer, length) = query(&format!("\\StringFileInfo\\{code_page}\\{key}"))?;
+            let characters = std::slice::from_raw_parts(pointer.cast::<u16>(), length as usize);
+            let end = characters.iter().position(|&c| c == 0).unwrap_or(characters.len());
+            Some(OsString::from_wide(&characters[..end]).to_string_lossy().into_owned())
+        };
+        // The file's own language first, then the code pages .NET also tries.
+        let mut code_pages = Vec::new();
+        if let Some((translation, length)) = query("\\VarFileInfo\\Translation")
+            && length >= 4
+        {
+            let language = std::ptr::read_unaligned(translation.cast::<u16>());
+            let code_page = std::ptr::read_unaligned(translation.add(2).cast::<u16>());
+            code_pages.push(format!("{language:04x}{code_page:04x}"));
+        }
+        code_pages.extend(["040904b0", "040904e4", "04090000"].map(String::from));
+        for code_page in &code_pages {
+            let description = text(code_page, "FileDescription");
+            let product = text(code_page, "ProductName");
+            if description.is_some() || product.is_some() {
+                version.file_description = description.unwrap_or_default();
+                version.product_name = product.unwrap_or_default();
+                break;
+            }
+        }
+        Some(version)
+    }
+}
+
 /// `%SystemRoot%\System32`.
 pub fn system_folder() -> String {
     known_folder(&FOLDERID_SYSTEM).unwrap_or_else(|| {
@@ -742,6 +853,17 @@ mod tests {
         assert!(RegistryKey::open_local_machine(r"SOFTWARE\NoSuchKeyResik", false).is_err());
         assert_eq!(key.set_dword("ResikTest", 0).unwrap_err(), "Tests must not write the registry.");
         assert_eq!(key.delete_value("ResikTest").unwrap_err(), "Tests must not write the registry.");
+    }
+
+    #[test]
+    fn reads_file_version_resources() {
+        let whoami = file_version(&format!(r"{}\whoami.exe", system_folder())).unwrap();
+        assert!(whoami.product_major >= 10, "{whoami:?}");
+        assert!(!whoami.file_description.is_empty(), "{whoami:?}");
+        let temp = crate::test_support::TempDir::new();
+        let plain = temp.file("plain.txt", 10);
+        assert_eq!(file_version(&plain.to_string_lossy()), Some(FileVersion::default()));
+        assert_eq!(file_version(&temp.path().join("missing.exe").to_string_lossy()), None);
     }
 
     #[test]

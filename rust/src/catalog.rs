@@ -4,6 +4,8 @@
 use crate::model::Target;
 use crate::targets::{
     bun::Bun,
+    chocolatey::Chocolatey,
+    chocolatey_files::{choco_downloads, choco_installers, choco_leftovers, choco_logs, choco_shims},
     chromium::{self, ChromiumTarget},
     composer::Composer,
     conda::Conda,
@@ -92,6 +94,12 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     targets.push(Box::new(scoop_apps()));
     targets.push(Box::new(scoop_cache()));
     targets.push(Box::new(scoop_persist()));
+    targets.push(Box::new(Chocolatey::default()));
+    targets.push(Box::new(choco_downloads()));
+    targets.push(Box::new(choco_logs()));
+    targets.push(Box::new(choco_leftovers()));
+    targets.push(Box::new(choco_shims()));
+    targets.push(Box::new(choco_installers()));
     targets.push(Box::new(netbeans()));
     targets
 }
@@ -181,6 +189,12 @@ mod tests {
                 "scoop-apps",
                 "scoop-cache",
                 "scoop-persist",
+                "choco",
+                "choco-downloads",
+                "choco-logs",
+                "choco-leftovers",
+                "choco-shims",
+                "choco-installers",
                 "netbeans-cache"
             ]
         );

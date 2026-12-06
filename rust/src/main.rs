@@ -23,6 +23,7 @@ mod selection;
 mod targets;
 mod util;
 mod win;
+mod xml;
 
 #[cfg(test)]
 mod test_support;

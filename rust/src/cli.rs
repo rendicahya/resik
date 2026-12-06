@@ -55,15 +55,15 @@ input is redirected, cleanup requires --force.
 
 recycle-bin, screenshots, windows-old, edge-profile, and scoop-persist delete
 files that cannot be recovered and are never chosen by --all or by \"select
-all\"; neither are the *-service-workers browser parts.
+all\"; neither are the *-service-workers browser parts and choco-installers.
 edge-profile and scoop-persist ask before deleting, even with --force (unless
 you answered a), and remove nothing without a terminal.
 Browser, app, and IDE targets ask to close the browser or app when it is
 running, even after a; without a terminal they are skipped.
 windows-update, windows-logs, defender, error-reports, memory-dumps,
-windows-setup-files, and windows-old need administrator rights, and
-temp-files includes %WINDIR%\\Temp only with them; Resik never elevates
-itself.",
+windows-setup-files, windows-old, and the choco targets except choco and
+choco-downloads need administrator rights, and temp-files and choco-downloads
+include %WINDIR%\\Temp only with them; Resik never elevates itself.",
         option_lines.join("\n"),
         target_lines.join("\n")
     )
