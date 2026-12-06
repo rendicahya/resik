@@ -53,10 +53,12 @@ also say yes to every later question about a folder, IDE version, or reset.
 --force skips only the first question. With --non-interactive, or when
 input is redirected, cleanup requires --force.
 
-recycle-bin and screenshots delete files that cannot be recovered and are
-never chosen by --all or by \"select all\".
-windows-update and windows-logs need administrator rights, and temp-files
-includes %WINDIR%\\Temp only with them; Resik never elevates itself.",
+recycle-bin, screenshots, and windows-old delete files that cannot be
+recovered and are never chosen by --all or by \"select all\".
+windows-update, windows-logs, defender, error-reports, memory-dumps,
+windows-setup-files, and windows-old need administrator rights, and
+temp-files includes %WINDIR%\\Temp only with them; Resik never elevates
+itself.",
         option_lines.join("\n"),
         target_lines.join("\n")
     )

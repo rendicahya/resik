@@ -46,6 +46,33 @@ pub struct NativeRun {
     pub duration: Duration,
 }
 
+/// Stands in for `run` in tests, which must not start real tools.
+pub type Runner = dyn Fn(&Path, &[&str]) -> NativeRun + Send + Sync;
+
+impl NativeRun {
+    /// A finished run with the given status and stderr, for test runners.
+    #[cfg(test)]
+    pub fn fake(file_path: &Path, arguments: &[&str], status: RunStatus, stderr: &str) -> NativeRun {
+        let file_name = file_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let command =
+            std::iter::once(file_name.as_str()).chain(arguments.iter().copied()).collect::<Vec<_>>().join(" ");
+        let (exit_code, message) = match status {
+            RunStatus::Success => (Some(0), String::new()),
+            _ => (Some(1), format!("{command} exited with code 1.")),
+        };
+        NativeRun {
+            command,
+            file_path: file_path.to_path_buf(),
+            status,
+            exit_code,
+            stdout: String::new(),
+            stderr: stderr.to_string(),
+            message,
+            duration: Duration::ZERO,
+        }
+    }
+}
+
 /// The full path of the first `<name><extension>` found on PATH, or `None`.
 /// Only rooted folders count, in PATH order, and the current folder is never
 /// searched. Use ".cmd" or ".bat" only for tools that ship as batch files;

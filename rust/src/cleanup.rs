@@ -40,6 +40,8 @@ pub struct MeasuredCommand<'a> {
     pub timeout: Duration,
     pub working_directory: Option<PathBuf>,
     pub expect_empty: bool,
+    /// Runs the command instead of `native::run`; set only by tests.
+    pub runner: Option<&'a native::Runner>,
 }
 
 impl<'a> MeasuredCommand<'a> {
@@ -52,6 +54,7 @@ impl<'a> MeasuredCommand<'a> {
             timeout: Duration::from_secs(1800),
             working_directory: None,
             expect_empty: false,
+            runner: None,
         }
     }
 
@@ -68,7 +71,10 @@ impl<'a> MeasuredCommand<'a> {
 
         let before = can_measure.then(|| filesystem::measure_path_set(&self.measure_paths));
         let free_before = free_space_at.as_deref().and_then(crate::win::free_space);
-        let run = native::run(self.file_path, self.arguments, self.timeout, self.working_directory.as_deref());
+        let run = match self.runner {
+            Some(runner) => runner(self.file_path, self.arguments),
+            None => native::run(self.file_path, self.arguments, self.timeout, self.working_directory.as_deref()),
+        };
         let after = can_measure.then(|| filesystem::measure_path_set(&self.measure_paths));
         let free_after = free_space_at.as_deref().and_then(crate::win::free_space);
 

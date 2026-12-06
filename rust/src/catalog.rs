@@ -3,9 +3,20 @@
 
 use crate::model::Target;
 use crate::targets::{
-    delivery_optimization::DeliveryOptimization, internet_cache::InternetCache, memory_dumps::CrashDumps,
-    nvidia::NvidiaShaders, recycle_bin::RecycleBin, screenshots::Screenshots, shader_cache::ShaderCache,
-    temp_files::TempFiles, thumbnail_cache::ThumbnailCache, windows_logs::WindowsLogs, windows_update::WindowsUpdate,
+    defender::defender,
+    delivery_optimization::DeliveryOptimization,
+    error_reports::error_reports,
+    internet_cache::InternetCache,
+    memory_dumps::{CrashDumps, memory_dumps},
+    nvidia::NvidiaShaders,
+    recycle_bin::RecycleBin,
+    screenshots::Screenshots,
+    shader_cache::ShaderCache,
+    temp_files::TempFiles,
+    thumbnail_cache::ThumbnailCache,
+    windows_logs::WindowsLogs,
+    windows_setup::{windows_old, windows_setup_files},
+    windows_update::WindowsUpdate,
 };
 
 pub fn targets() -> Vec<Box<dyn Target>> {
@@ -18,7 +29,12 @@ pub fn targets() -> Vec<Box<dyn Target>> {
         Box::new(WindowsUpdate::default()),
         Box::new(WindowsLogs::default()),
         Box::new(DeliveryOptimization::default()),
+        Box::new(defender()),
+        Box::new(error_reports()),
+        Box::new(memory_dumps()),
         Box::new(CrashDumps::default()),
+        Box::new(windows_setup_files()),
+        Box::new(windows_old()),
         Box::new(InternetCache::default()),
         Box::new(NvidiaShaders::default()),
     ]
@@ -53,7 +69,12 @@ mod tests {
                 "windows-update",
                 "windows-logs",
                 "delivery-optimization",
+                "defender",
+                "error-reports",
+                "memory-dumps",
                 "crash-dumps",
+                "windows-setup-files",
+                "windows-old",
                 "ie-cache",
                 "nvidia-shaders"
             ]

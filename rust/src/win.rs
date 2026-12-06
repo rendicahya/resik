@@ -109,6 +109,212 @@ unsafe extern "system" {
     fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> Bool;
 }
 
+// Registry (winreg.h, winnt.h). Predefined keys are sign-extended LONGs.
+const HKEY_LOCAL_MACHINE: Handle = 0x8000_0002u32 as i32 as isize as Handle;
+const KEY_READ: u32 = 0x0002_0019;
+const KEY_SET_VALUE: u32 = 0x0002;
+const KEY_WOW64_64KEY: u32 = 0x0100;
+const REG_DWORD: u32 = 4;
+const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+const ERROR_SUCCESS: i32 = 0;
+const ERROR_MORE_DATA: i32 = 234;
+const ERROR_NO_MORE_ITEMS: i32 = 259;
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn RegOpenKeyExW(key: Handle, subkey: *const u16, options: u32, access: u32, result: *mut Handle) -> i32;
+    fn RegCloseKey(key: Handle) -> i32;
+    fn RegEnumKeyExW(
+        key: Handle,
+        index: u32,
+        name: *mut u16,
+        name_length: *mut u32,
+        reserved: *mut u32,
+        class: *mut u16,
+        class_length: *mut u32,
+        last_write: *mut c_void,
+    ) -> i32;
+    fn RegEnumValueW(
+        key: Handle,
+        index: u32,
+        name: *mut u16,
+        name_length: *mut u32,
+        reserved: *mut u32,
+        kind: *mut u32,
+        data: *mut u8,
+        data_length: *mut u32,
+    ) -> i32;
+    fn RegGetValueW(
+        key: Handle,
+        subkey: *const u16,
+        value: *const u16,
+        flags: u32,
+        kind: *mut u32,
+        data: *mut c_void,
+        data_length: *mut u32,
+    ) -> i32;
+    #[cfg(not(test))]
+    fn RegSetValueExW(key: Handle, name: *const u16, reserved: u32, kind: u32, data: *const u8, length: u32) -> i32;
+    #[cfg(not(test))]
+    fn RegDeleteValueW(key: Handle, name: *const u16) -> i32;
+}
+
+fn registry_error(code: i32) -> String {
+    crate::util::io_reason(&std::io::Error::from_raw_os_error(code))
+}
+
+/// An open key under HKEY_LOCAL_MACHINE, in the 64-bit registry view;
+/// closed on drop.
+pub struct RegistryKey(Handle);
+
+impl Drop for RegistryKey {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from RegOpenKeyExW and is closed once.
+        unsafe { RegCloseKey(self.0) };
+    }
+}
+
+impl RegistryKey {
+    /// Opens `HKLM\<subkey>` to read, or also to set values with `write`.
+    pub fn open_local_machine(subkey: &str, write: bool) -> Result<RegistryKey, String> {
+        let name = wide(subkey);
+        let access = KEY_READ | KEY_WOW64_64KEY | if write { KEY_SET_VALUE } else { 0 };
+        let mut key: Handle = null_mut();
+        // SAFETY: `name` is NUL-terminated and `key` is a valid out pointer.
+        let code = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, name.as_ptr(), 0, access, &mut key) };
+        if code != ERROR_SUCCESS {
+            return Err(format!(r"Could not open HKLM\{subkey}: {}", registry_error(code)));
+        }
+        Ok(RegistryKey(key))
+    }
+
+    /// The names of the subkeys.
+    pub fn subkey_names(&self) -> Result<Vec<String>, String> {
+        let mut names = Vec::new();
+        for index in 0.. {
+            // Key names are at most 255 characters.
+            let mut buffer = [0u16; 256];
+            let mut length = buffer.len() as u32;
+            // SAFETY: `buffer` holds `length` characters; the optional
+            // arguments are null.
+            let code = unsafe {
+                RegEnumKeyExW(
+                    self.0,
+                    index,
+                    buffer.as_mut_ptr(),
+                    &mut length,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                )
+            };
+            match code {
+                ERROR_SUCCESS => names.push(String::from_utf16_lossy(&buffer[..length as usize])),
+                ERROR_NO_MORE_ITEMS => break,
+                _ => return Err(registry_error(code)),
+            }
+        }
+        Ok(names)
+    }
+
+    /// The names of this key's values.
+    pub fn value_names(&self) -> Result<Vec<String>, String> {
+        let mut names = Vec::new();
+        for index in 0.. {
+            // Value names are at most 16383 characters.
+            let mut buffer = vec![0u16; 16384];
+            let mut length = buffer.len() as u32;
+            // SAFETY: `buffer` holds `length` characters; type and data are
+            // not requested.
+            let code = unsafe {
+                RegEnumValueW(
+                    self.0,
+                    index,
+                    buffer.as_mut_ptr(),
+                    &mut length,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                )
+            };
+            match code {
+                ERROR_SUCCESS => names.push(String::from_utf16_lossy(&buffer[..length as usize])),
+                ERROR_NO_MORE_ITEMS => break,
+                _ => return Err(registry_error(code)),
+            }
+        }
+        Ok(names)
+    }
+
+    /// A REG_SZ or REG_EXPAND_SZ value (expanded), or `None` when it is
+    /// missing or of another type.
+    pub fn string_value(&self, name: &str) -> Option<String> {
+        let value = wide(name);
+        let mut buffer = vec![0u16; 512];
+        loop {
+            let mut bytes = (buffer.len() * 2) as u32;
+            // SAFETY: `buffer` holds `bytes` bytes; RegGetValueW
+            // NUL-terminates the string it writes.
+            let code = unsafe {
+                RegGetValueW(
+                    self.0,
+                    std::ptr::null(),
+                    value.as_ptr(),
+                    RRF_RT_REG_SZ,
+                    null_mut(),
+                    buffer.as_mut_ptr().cast(),
+                    &mut bytes,
+                )
+            };
+            match code {
+                ERROR_SUCCESS => {
+                    let length = (bytes as usize / 2).min(buffer.len());
+                    let text = &buffer[..length];
+                    let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+                    return Some(String::from_utf16_lossy(&text[..end]));
+                }
+                ERROR_MORE_DATA => buffer.resize((bytes as usize / 2).max(buffer.len() * 2) + 1, 0),
+                _ => return None,
+            }
+        }
+    }
+
+    /// Sets a REG_DWORD value. Tests can never write the registry.
+    pub fn set_dword(&self, name: &str, data: u32) -> Result<(), String> {
+        #[cfg(test)]
+        {
+            let _ = (name, data);
+            Err("Tests must not write the registry.".to_string())
+        }
+        #[cfg(not(test))]
+        {
+            let value = wide(name);
+            let bytes = data.to_le_bytes();
+            // SAFETY: `value` is NUL-terminated and `bytes` holds 4 bytes.
+            let code = unsafe { RegSetValueExW(self.0, value.as_ptr(), 0, REG_DWORD, bytes.as_ptr(), 4) };
+            if code == ERROR_SUCCESS { Ok(()) } else { Err(registry_error(code)) }
+        }
+    }
+
+    /// Deletes a value. Tests can never write the registry.
+    pub fn delete_value(&self, name: &str) -> Result<(), String> {
+        #[cfg(test)]
+        {
+            let _ = name;
+            Err("Tests must not write the registry.".to_string())
+        }
+        #[cfg(not(test))]
+        {
+            let value = wide(name);
+            // SAFETY: `value` is NUL-terminated.
+            let code = unsafe { RegDeleteValueW(self.0, value.as_ptr()) };
+            if code == ERROR_SUCCESS { Ok(()) } else { Err(registry_error(code)) }
+        }
+    }
+}
+
 #[link(name = "shell32")]
 unsafe extern "system" {
     fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: Handle, path: *mut *mut u16) -> i32;
@@ -405,6 +611,20 @@ mod tests {
     fn local_drives_include_the_system_drive() {
         let system = format!(r"{}\", env("SystemDrive"));
         assert!(local_drive_roots().iter().any(|root| eq_ignore_case(root, &system)));
+    }
+
+    #[test]
+    fn reads_the_registry_but_never_writes_it_in_tests() {
+        let key = RegistryKey::open_local_machine(r"SOFTWARE\Microsoft\Windows\CurrentVersion", false).unwrap();
+        let names = key.subkey_names().unwrap();
+        assert!(names.iter().any(|n| eq_ignore_case(n, "Explorer")));
+        assert!(key.value_names().unwrap().iter().any(|n| eq_ignore_case(n, "ProgramFilesDir")));
+        let program_files = key.string_value("ProgramFilesDir").unwrap();
+        assert!(eq_ignore_case(&program_files, &env("ProgramFiles")), "{program_files}");
+        assert_eq!(key.string_value("NoSuchValueResik"), None);
+        assert!(RegistryKey::open_local_machine(r"SOFTWARE\NoSuchKeyResik", false).is_err());
+        assert_eq!(key.set_dword("ResikTest", 0).unwrap_err(), "Tests must not write the registry.");
+        assert_eq!(key.delete_value("ResikTest").unwrap_err(), "Tests must not write the registry.");
     }
 
     #[test]

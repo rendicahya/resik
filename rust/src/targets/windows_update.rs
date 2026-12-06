@@ -20,18 +20,18 @@ use std::time::Duration;
 
 use crate::cleanup::MeasuredCommand;
 use crate::model::{Analysis, Category, CleanContext, CleanOutcome, Detection, Risk, Target, TargetMeta};
+use crate::native;
 use crate::win;
 
 pub const ARGUMENTS: [&str; 3] = ["/Online", "/Cleanup-Image", "/StartComponentCleanup"];
-
-type Runner = Box<dyn Fn(&Path, &[&str]) -> CleanOutcome + Send + Sync>;
 
 /// The fields other than `meta` are `None` outside tests.
 pub struct WindowsUpdate {
     meta: TargetMeta,
     dism: Option<PathBuf>,
     administrator: Option<bool>,
-    run: Option<Runner>,
+    /// Runs DISM instead of `native::run`.
+    run: Option<Box<native::Runner>>,
 }
 
 impl Default for WindowsUpdate {
@@ -100,13 +100,11 @@ impl Target for WindowsUpdate {
         if !dism.is_file() {
             return Err(format!("Dism.exe was not found at {}.", dism.display()));
         }
-        if let Some(run) = &self.run {
-            return Ok(run(&dism, &ARGUMENTS));
-        }
         let mut command = MeasuredCommand::new(&dism, &ARGUMENTS);
         command.free_space_path =
             Some(format!(r"{}\", std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string())));
         command.timeout = Duration::from_secs(7200);
+        command.runner = self.run.as_deref();
         Ok(command.run())
     }
 }
@@ -117,6 +115,7 @@ mod tests {
     use crate::analysis::analyze_target;
     use crate::cleanup::clean_target;
     use crate::model::Status;
+    use crate::native::{NativeRun, RunStatus};
     use crate::report;
     use crate::test_support::TempDir;
     use std::sync::{Arc, Mutex};
@@ -131,14 +130,9 @@ mod tests {
         let target = WindowsUpdate {
             dism: Some(dism),
             administrator: Some(administrator),
-            run: Some(Box::new(move |_, arguments| {
+            run: Some(Box::new(move |file, arguments| {
                 recorded.lock().unwrap().push(arguments.iter().map(|a| a.to_string()).collect());
-                CleanOutcome {
-                    status: Status::Success,
-                    details: "Ran: Dism.exe".to_string(),
-                    measured_bytes: None,
-                    free_space_change_bytes: Some(0),
-                }
+                NativeRun::fake(file, arguments, RunStatus::Success, "")
             })),
             ..WindowsUpdate::default()
         };

@@ -3,7 +3,10 @@
 //! header).
 
 pub mod app_cache;
+pub mod defender;
 pub mod delivery_optimization;
+pub mod disk_cleanup;
+pub mod error_reports;
 pub mod internet_cache;
 pub mod memory_dumps;
 pub mod nvidia;
@@ -13,6 +16,7 @@ pub mod shader_cache;
 pub mod temp_files;
 pub mod thumbnail_cache;
 pub mod windows_logs;
+pub mod windows_setup;
 pub mod windows_update;
 
 use std::path::Path;
