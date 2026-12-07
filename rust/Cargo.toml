@@ -1,6 +1,6 @@
 [package]
 name = "resik"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 description = "Safe cleanup for Windows and developer-tool caches."
 license = "MIT"
