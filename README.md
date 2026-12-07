@@ -21,8 +21,8 @@ No Python, Node.js, PowerShell module, or other runtime is required.
 
 > Releases up to 0.17.0 were a PowerShell script. That version is archived on
 > the [`powershell`](https://github.com/rendicahya/resik/tree/powershell)
-> branch and is no longer developed. Until the first `resik.exe` release, the
-> Scoop package still installs the PowerShell version.
+> branch and is no longer developed. Since 1.0.0, Resik is a single
+> `resik.exe`; `scoop update resik` moves an older installation to it.
 
 ## Installation
 
