@@ -615,7 +615,7 @@ For releases:
 
 Follow `docs/RELEASING.md`. In short:
 
-- The version lives only in `version` in `rust/Cargo.toml` (`resik --version` reads it through `CARGO_PKG_VERSION`). Tag releases as `v<version>`. 0.17.0 was the last PowerShell release, so the first `resik.exe` release needs a higher version.
+- The version lives only in `version` in `rust/Cargo.toml` (`resik --version` reads it through `CARGO_PKG_VERSION`). Tag releases as `v<version>`. 0.17.0 was the last PowerShell release; the Rust port starts at 1.0.0.
 - `tools/Build-Release.ps1` runs `cargo build --release --locked` (`-Toolchain` picks a rustup toolchain, such as GNU on this machine), checks that the exe reports the version, and writes `dist/resik-<version>.zip` (Git-ignored) with `resik.exe`, `LICENSE`, and `README.md` at the archive root. It refuses pre-release versions and existing archives.
 - Builds are not byte-for-byte reproducible. Put into the manifest the SHA-256 of the asset downloaded from the published GitHub Release, never the hash of a local rebuild.
 - Users add the bucket as `personal`. The manifest is `bucket/resik.json`; for `resik.exe` releases it exposes the command with `"bin": "resik.exe"` (the PowerShell releases used `[["Resik.ps1", "resik"]]`). Changing it is a bucket change and needs explicit authorization.

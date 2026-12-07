@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "resik"
-version = "0.17.0"
+version = "1.0.0"
