@@ -348,13 +348,23 @@ mod tests {
     }
 
     #[test]
-    fn help_examples_use_real_options() {
+    fn examples_use_real_options() {
         let help = help_text(&[]);
-        for line in help.lines().map(str::trim).filter(|l| l.starts_with("resik ")) {
-            for word in line.split_whitespace().filter(|w| w.starts_with('-')) {
-                let name = word.split('=').next().unwrap();
-                assert!(OPTION_SPECS.iter().any(|o| o.long == name || o.short == name), "{line}");
+        let documents = [
+            ("help text", help.as_str()),
+            ("README.md", include_str!("../../README.md")),
+            ("docs/RELEASING.md", include_str!("../../docs/RELEASING.md")),
+        ];
+        for (name, text) in documents {
+            let mut options = 0;
+            for line in text.lines().map(str::trim).filter(|l| l.starts_with("resik ")) {
+                for word in line.split_whitespace().filter(|w| w.starts_with('-')) {
+                    let option = word.split('=').next().unwrap();
+                    assert!(OPTION_SPECS.iter().any(|o| o.long == option || o.short == option), "{name}: {line}");
+                    options += 1;
+                }
             }
+            assert!(options > 0, "{name} has no resik examples");
         }
     }
 

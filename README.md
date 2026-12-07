@@ -1,5 +1,6 @@
 # resik
-A safe, native PowerShell cleanup utility for Windows and developer-tool caches.
+A safe, native cleanup utility for Windows and developer-tool caches, written
+in Rust as a single `resik.exe`.
 
 > **Status: early development.** Resik empties the Recycle Bin, deletes old
 > temporary files and Windows logs, clears the DirectX shader and thumbnail
@@ -14,10 +15,14 @@ A safe, native PowerShell cleanup utility for Windows and developer-tool caches.
 
 ## Requirements
 
-- Windows 10 or Windows 11
-- Windows PowerShell 5.1 (included with Windows). PowerShell 7 is also exercised in CI.
+- 64-bit Windows 10 or Windows 11
 
-No Python, Node.js, or other runtime is required.
+No Python, Node.js, PowerShell module, or other runtime is required.
+
+> Releases up to 0.17.0 were a PowerShell script. That version is archived on
+> the [`powershell`](https://github.com/rendicahya/resik/tree/powershell)
+> branch and is no longer developed. Until the first `resik.exe` release, the
+> Scoop package still installs the PowerShell version.
 
 ## Installation
 
@@ -39,17 +44,16 @@ Installing, updating, and uninstalling Resik never cleans any caches.
 
 ## Running from source
 
+Install [Rust](https://rustup.rs/), then build and run from `rust/`:
+
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\src\Resik\Resik.ps1 --help
+cd rust
+cargo run --release -- --help
 ```
 
-`-ExecutionPolicy Bypass` applies only to that single process; Resik never changes
-your execution policy.
+The executable is `rust\target\release\resik.exe`.
 
 ## Usage
-
-The examples use the `resik` command name. When running from source, substitute
-the `powershell ... -File .\src\Resik\Resik.ps1` invocation shown above.
 
 Run `resik` with no options to pick what to clean from a list:
 
@@ -84,9 +88,9 @@ shown. `?` means the size cannot be measured in advance, and `~` is
 your user profile folder. The line under the list shows details for the target
 under the cursor.
 Nothing is selected at first. After you press Enter, Resik shows what it will
-remove and asks for confirmation. In terminals that cannot read single key
-presses, such as the VS Code PowerShell extension's host, Resik shows a numbered
-list and asks you to type the numbers instead.
+remove and asks for confirmation. When output is redirected, or the terminal
+passes keys through a pipe instead of a console, Resik shows a numbered list
+and asks you to type the numbers instead.
 
 Options select targets directly, for scripts and repeat use:
 
@@ -147,7 +151,7 @@ With `--dry-run`, only steps 1 and 2 happen, and nothing is changed.
 
 | ID | What it cleans | How | Risk |
 | --- | --- | --- | --- |
-| `recycle-bin` | Your Recycle Bin on every drive | `Clear-RecycleBin -Force` | High |
+| `recycle-bin` | Your Recycle Bin on every drive | Windows' `SHEmptyRecycleBin` | High |
 | `directx-shaders` | Compiled DirectX shaders in `%LOCALAPPDATA%\D3DSCache` | Resik deletes the folder's contents | Low |
 | `thumbnails` | File Explorer's thumbnail cache (`thumbcache_*.db`) | Resik deletes the matching files | Low |
 | `temp-files` | Files older than 7 days in your temp folder, and in `%WINDIR%\Temp` as administrator | Resik deletes the old files | Low |
@@ -582,80 +586,53 @@ invalid or unsupported command-line usage (including cleanup that needs
 
 ## Development
 
-Layout:
+Resik is a Rust crate in `rust/` with no dependencies; the few Windows API
+calls are declared in `rust/src/win.rs`. Layout:
 
 ```
-src/Resik/
-  Resik.ps1               CLI entry point
-  Core/
-    Arguments.ps1         option parsing (-h, --help, --only=...)
-    Cli.ps1               version, help text, orchestration, exit codes
-    Models.ps1            target and result models
-    Selection.ps1         --all / --only target selection
-    SourceFiles.ps1       the list of source files, in load order
-    Analysis.ps1          non-destructive analysis with per-target isolation,
-                          run in parallel by background workers
-    NativeCommand.ps1     runs external tools with captured output and timeouts
-    FileSystem.ps1        path safety checks, size and free-space measurement
-    Cleanup.ps1           cleanup with per-target isolation
-    Deletion.ps1          link-safe deletion (leftover data and Windows caches)
-    Process.ps1           asks to close a running app before deleting its files
-    Catalog.ps1           registered cleanup targets
-  WindowsCleanup/         RecycleBin, ShaderCache, ThumbnailCache, Screenshots,
-                          TempFiles, WindowsUpdate, WindowsLogs,
-                          DeliveryOptimization, DiskCleanup (runs Disk
-                          Cleanup items), Defender, ErrorReports,
-                          MemoryDumps (memory-dumps, crash-dumps),
-                          WindowsSetup (windows-setup-files, windows-old),
-                          Edge (edge-profile), InternetCache
-  AppCleanup/             AppCache (shared app cache helpers), Chromium
-                          (browser parts and Electron/CEF apps), Zotero,
-                          Firefox, Nvidia
-  DeveloperCleanup/       one file per tool: Uv, Pip, Poetry, Conda,
-                          HuggingFace, PyTorch (torch-inductor, triton),
-                          Npm, Pnpm, Yarn, Bun, NodeGyp, Deno, Composer, Go,
-                          Dart, NetBeans,
-                          Playwright, Scoop,
-                          Chocolatey, ChocolateyFiles (the other choco-*),
-                          NuGet, JetBrains (the analysis-only
-                          jetbrains and jetbrains-leftovers), and the
-                          analysis-only Gradle, Maven
-  Reporting/
-    ConsoleReport.ps1     console summaries
-  UI/
-    TargetPicker.ps1      interactive checkbox picker and numbered fallback
-    Spinner.ps1           progress spinner for long steps
-tests/                    Pester 5 tests (TestSetup.ps1 loads the sources)
+rust/
+  src/
+    main.rs               entry point
+    cli.rs                help text, orchestration, exit codes
+    args.rs               option parsing (-h, --help, --only=...)
+    selection.rs          --all / --only target selection
+    model.rs              target and result models
+    analysis.rs           non-destructive analysis on several threads,
+                          with per-target isolation
+    native.rs             runs external tools with captured output and timeouts
+    filesystem.rs         path safety checks, size and free-space measurement
+    cleanup.rs            measured cleanup with per-target isolation
+    deletion.rs           link-safe deletion (leftover data and Windows caches)
+    process.rs            asks to close a running app before deleting its files
+    catalog.rs            registered cleanup targets
+    report.rs             console summaries
+    picker.rs             interactive checkbox picker and numbered fallback
+    spinner.rs            progress spinner for long steps
+    console.rs            console input and output
+    json.rs, xml.rs       readers for tool output and configuration files
+    win.rs                Windows API declarations
+    targets/              one module per target or target family
+  tests/cli.rs            end-to-end tests of the built resik.exe
 tools/Build-Release.ps1   builds the release archive
 docs/RELEASING.md         release and Scoop procedure
 ```
 
-Tests use [Pester](https://pester.dev/) 5 and static analysis uses
-[PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer). Neither is
-needed to run Resik. Windows ships with Pester 3.4, which is too old, so install
-Pester 5 for your user:
+Run the checks from `rust/`:
 
 ```powershell
-Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -SkipPublisherCheck
-Install-Module PSScriptAnalyzer -Scope CurrentUser
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-Run the checks from the repository root:
+Without Visual Studio's C++ build tools (the MSVC linker), use the GNU
+toolchain instead: `rustup toolchain install stable-x86_64-pc-windows-gnu`,
+then add `+stable-x86_64-pc-windows-gnu` after `cargo` in each command.
 
-```powershell
-Import-Module Pester -MinimumVersion 5.5.0
-Invoke-Pester -Path .\tests
-Invoke-ScriptAnalyzer -Path . -Recurse -Settings .\PSScriptAnalyzerSettings.psd1
-```
-
-The `Import-Module` line makes sure Pester 5 is used instead of the built-in 3.4.
-
-Tests use fake targets, mocked commands, and temporary directories. They never
-clean real caches, and the Scoop tests point Scoop's environment variables and
-config location at temporary folders. If uv is installed, one test runs the real `uv cache clean` on
-a throwaway cache in Pester's `TestDrive`, after checking that uv points there.
-They run under the same strict mode as Resik itself, and CI runs them on both
-Windows PowerShell 5.1 and PowerShell 7.
+Tests use fake targets, fake tool runs, and temporary folders. They never
+clean real caches, write the registry, or stop real processes. If uv is
+installed, one test runs the real `uv cache clean` on a throwaway cache, after
+checking that uv points there. CI runs the same checks on every push.
 
 ## License
 
