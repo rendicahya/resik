@@ -61,31 +61,52 @@ pub fn analyze_target(target: &dyn Target) -> TargetResult {
 }
 
 /// Analyzes `targets` (in parallel when there are several) and returns the
-/// results in the same order. `progress` is told each target's name as its
-/// analysis starts; it may be called from several threads.
+/// results in the same order. `progress` is told what is being analyzed, as
+/// "Analyzing <names> (<n> of <total>)", whenever that changes; it may be
+/// called from several threads.
 pub fn analyze_all(targets: &[&dyn Target], progress: &(dyn Fn(&str) + Sync)) -> Vec<TargetResult> {
-    let threads = ANALYSIS_THREADS.min(targets.len());
+    let total = targets.len();
+    let threads = ANALYSIS_THREADS.min(total);
     if threads <= 1 {
         return targets
             .iter()
-            .map(|t| {
-                progress(&t.meta().name);
+            .enumerate()
+            .map(|(index, t)| {
+                progress(&format!("Analyzing {} ({} of {total})", t.meta().name, index + 1));
                 analyze_target(*t)
             })
             .collect();
     }
 
+    // The targets being analyzed, in the order they started, and how many
+    // are done (Invoke-ResikParallelAnalysis names every running target).
+    let running: Mutex<(Vec<usize>, usize)> = Mutex::new((Vec::new(), 0));
+    let report = |state: &(Vec<usize>, usize)| {
+        if state.0.is_empty() {
+            return;
+        }
+        let names: Vec<&str> = state.0.iter().map(|&i| targets[i].meta().name.as_str()).collect();
+        progress(&format!("Analyzing {} ({} of {total})", names.join(", "), (state.1 + 1).min(total)));
+    };
     let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<TargetResult>>> = Mutex::new(vec![None; targets.len()]);
+    let results: Mutex<Vec<Option<TargetResult>>> = Mutex::new(vec![None; total]);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
                 loop {
                     let index = next.fetch_add(1, Ordering::SeqCst);
                     let Some(target) = targets.get(index) else { break };
-                    progress(&target.meta().name);
+                    {
+                        let mut state = running.lock().unwrap_or_else(|e| e.into_inner());
+                        state.0.push(index);
+                        report(&state);
+                    }
                     let result = analyze_target(*target);
                     results.lock().unwrap_or_else(|e| e.into_inner())[index] = Some(result);
+                    let mut state = running.lock().unwrap_or_else(|e| e.into_inner());
+                    state.0.retain(|&i| i != index);
+                    state.1 += 1;
+                    report(&state);
                 }
             });
         }
@@ -143,6 +164,24 @@ mod tests {
         assert_eq!(results[1].status, Status::Failed);
         assert_eq!(results[1].message, "Analysis failed: boom");
         assert_eq!(results[4].estimated_bytes, Some(3));
+    }
+
+    #[test]
+    fn reports_each_target_with_its_number() {
+        let one = FakeTarget::new("one", None);
+        let messages = Mutex::new(Vec::new());
+        analyze_all(&[&one], &|m| messages.lock().unwrap().push(m.to_string()));
+        assert_eq!(messages.into_inner().unwrap(), vec!["Analyzing Fake one (1 of 1)"]);
+
+        let targets: Vec<FakeTarget> = ["a", "b", "c", "d", "e"].iter().map(|id| FakeTarget::new(id, None)).collect();
+        let refs: Vec<&dyn Target> = targets.iter().map(|t| t as &dyn Target).collect();
+        let messages = Mutex::new(Vec::new());
+        analyze_all(&refs, &|m| messages.lock().unwrap().push(m.to_string()));
+        let messages = messages.into_inner().unwrap();
+        for id in ["a", "b", "c", "d", "e"] {
+            assert!(messages.iter().any(|m| m.starts_with("Analyzing ") && m.contains(&format!("Fake {id}"))));
+        }
+        assert!(messages.iter().all(|m| m.ends_with(" of 5)")));
     }
 
     #[test]

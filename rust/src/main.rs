@@ -22,6 +22,7 @@ mod picker;
 mod process;
 mod report;
 mod selection;
+mod spinner;
 mod targets;
 mod util;
 mod win;

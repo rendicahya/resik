@@ -128,7 +128,7 @@ pub fn run(arguments: &[String], targets: &[Box<dyn Target>], host: &mut dyn Hos
     } else {
         "Analyzing selected targets..."
     });
-    let analysis = crate::analysis::analyze_all(&selected, &|_| {});
+    let analysis = analyze_with_spinner(&selected);
     host.write_line("");
     // Tools that are not installed are named only when the user asked for them.
     for line in report::format_summary(&analysis, &selected, host.report_width(), has_only) {
@@ -142,6 +142,13 @@ pub fn run(arguments: &[String], targets: &[Box<dyn Target>], host: &mut dyn Hos
         return if analysis_failed { 1 } else { 0 };
     }
     cleanup_step(host, &selected, &analysis, &options, analysis_failed)
+}
+
+/// Invoke-ResikAnalysisWithSpinner: analyzes the targets while a spinner
+/// names the ones being analyzed.
+fn analyze_with_spinner(targets: &[&dyn Target]) -> Vec<crate::model::TargetResult> {
+    let spinner = crate::spinner::Spinner::start("Analyzing targets");
+    crate::analysis::analyze_all(targets, &|message| spinner.set_message(message))
 }
 
 /// Analyzes every target, lets the user pick some, then analyzes (dry run)
@@ -161,7 +168,7 @@ fn interactive_run(host: &mut dyn Host, targets: &[Box<dyn Target>], options: &O
 
     let all: Vec<&dyn Target> = targets.iter().map(|t| t.as_ref()).collect();
     host.write_line("Analyzing targets...");
-    let analysis = crate::analysis::analyze_all(&all, &|_| {});
+    let analysis = analyze_with_spinner(&all);
     host.write_line("");
     let choice = crate::picker::select(&all, &analysis, mode, options.dry_run, host);
     host.write_line("");

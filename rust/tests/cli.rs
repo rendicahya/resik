@@ -80,4 +80,6 @@ fn cleanup_without_a_terminal_cleans_nothing() {
     let output = resik(&["--all"]);
     assert!(matches!(output.status.code(), Some(0) | Some(2)), "{}", stderr(&output));
     assert!(!stdout(&output).contains("Measured cache reduction"));
+    // Output is redirected, so the analysis spinner never draws.
+    assert!(!stdout(&output).contains('\r'), "{}", stdout(&output));
 }

@@ -12,6 +12,7 @@ use crate::deletion;
 use crate::filesystem::{self, Size};
 use crate::model::{CleanContext, CleanOutcome, Operation, Status, Target, TargetResult};
 use crate::native::{self, RunStatus};
+use crate::spinner::Spinner;
 use crate::util::{eq_ignore_case, full_path};
 
 pub fn signed(bytes: u64) -> i64 {
@@ -69,8 +70,11 @@ impl<'a> MeasuredCommand<'a> {
             std::iter::once(file_name.as_str()).chain(self.arguments.iter().copied()).collect::<Vec<_>>().join(" ");
         println!("Running: {display} (press Ctrl+C to stop)");
 
+        // Nothing may write to the console while the spinner runs.
+        let spinner = Spinner::start("Measuring before cleaning");
         let before = can_measure.then(|| filesystem::measure_path_set(&self.measure_paths));
         let free_before = free_space_at.as_deref().and_then(crate::win::free_space);
+        spinner.set_message(&format!("Waiting for {display}"));
         let run = match self.runner {
             Some(runner) => {
                 native::note_working_directory(self.working_directory.as_deref());
@@ -78,8 +82,10 @@ impl<'a> MeasuredCommand<'a> {
             }
             None => native::run(self.file_path, self.arguments, self.timeout, self.working_directory.as_deref()),
         };
+        spinner.set_message("Measuring what was removed");
         let after = can_measure.then(|| filesystem::measure_path_set(&self.measure_paths));
         let free_after = free_space_at.as_deref().and_then(crate::win::free_space);
+        drop(spinner);
 
         let measured = match (&before, &after) {
             (Some(b), Some(a)) => reduction(b, a),
@@ -170,11 +176,15 @@ pub fn measured_deletion(path: &str, filter: &str, in_use_hint: &str) -> Result<
     }
     println!("Deleting: {}", Path::new(path).join(filter).display());
     let folder = Path::new(path);
+    let spinner = Spinner::start("Measuring before cleaning");
     let before = filesystem::measure_directory_content(folder, filter);
     let free_before = crate::win::free_space(path);
+    spinner.set_message(&format!("Deleting files in {path}"));
     let errors = deletion::remove_directory_content(path, filter, &protected)?;
+    spinner.set_message("Measuring what was removed");
     let after = filesystem::measure_directory_content(folder, filter);
     let free_after = crate::win::free_space(path);
+    drop(spinner);
     Ok(deletion_outcome(path, before, after, &errors, change(free_before, free_after), in_use_hint))
 }
 
@@ -200,10 +210,12 @@ pub fn measured_folder_set_deletion(
     println!("Deleting the contents of {} folder(s) in {label}", paths.len());
 
     let path_bufs: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    let spinner = Spinner::start("Measuring before cleaning");
     let before = filesystem::measure_path_set(&path_bufs);
     let free_before = crate::win::free_space(first);
     let mut errors: Vec<String> = Vec::new();
     for folder in paths {
+        spinner.set_message(&format!("Deleting files in {folder}"));
         match deletion::remove_directory_content(folder, "*", &protected) {
             Ok(folder_errors) => {
                 let empty = std::fs::read_dir(folder).map(|mut e| e.next().is_none()).unwrap_or(false);
@@ -218,8 +230,10 @@ pub fn measured_folder_set_deletion(
             Err(error) => errors.push(error),
         }
     }
+    spinner.set_message("Measuring what was removed");
     let after = filesystem::measure_path_set(&path_bufs);
     let free_after = crate::win::free_space(first);
+    drop(spinner);
     Ok(deletion_outcome(label, before, after, &errors, change(free_before, free_after), in_use_hint))
 }
 
@@ -294,8 +308,10 @@ pub fn measured_aged_deletion_with(
 
     let mut errors: Vec<String> = Vec::new();
     let (mut removed_bytes, mut removed_files, mut removed_folders) = (0u64, 0u64, 0u64);
+    let spinner = Spinner::start(&format!("Finding old files in {label}"));
     let free_before = crate::win::free_space(&first.path);
     for place in locations {
+        spinner.set_message(&format!("Deleting old files in {}", place.path));
         let protection = place.protection(protected);
         let found = deletion::find_aged_files(Path::new(&place.path), place.before, &place.include, place.recurse);
         match deletion::remove_aged_files(&found.files, &place.path, &protection) {
@@ -317,6 +333,7 @@ pub fn measured_aged_deletion_with(
         }
     }
     let free_after = crate::win::free_space(&first.path);
+    drop(spinner);
 
     let mut details = format!("Deleted {removed_files} file(s) in {label}");
     if removed_folders > 0 {
@@ -414,6 +431,45 @@ mod tests {
         assert_eq!(outcome.status, Status::Failed);
         assert_eq!(outcome.measured_bytes, Some(0));
         assert_eq!(outcome.details, "cmd.exe /d /c exit 2 exited with code 2.");
+    }
+
+    #[test]
+    fn spinner_shows_the_command_and_stops_before_reporting() {
+        let tool = Path::new(r"C:\fake\tool.exe");
+        let args = ["cache", "clean"];
+        let runner = |file: &Path, args: &[&str]| native::NativeRun::fake(file, args, RunStatus::Success, "");
+        let mut command = MeasuredCommand::new(tool, &args);
+        command.runner = Some(&runner);
+        let (outcome, log) = crate::spinner::testing::record(|| command.run());
+        assert_eq!(outcome.status, Status::Success);
+        assert_eq!(
+            log,
+            vec![
+                "start: Measuring before cleaning",
+                "Waiting for tool.exe cache clean",
+                "Measuring what was removed",
+                "stop"
+            ]
+        );
+    }
+
+    #[test]
+    fn spinner_names_each_folder_being_emptied() {
+        let temp = TempDir::new();
+        temp.file("a.bin", 1);
+        let folders = vec![temp.str()];
+        let ((), log) = crate::spinner::testing::record(|| {
+            measured_folder_set_deletion(&folders, "the test cache", "", false).unwrap();
+        });
+        assert_eq!(
+            log,
+            vec![
+                "start: Measuring before cleaning".to_string(),
+                format!("Deleting files in {}", temp.str()),
+                "Measuring what was removed".to_string(),
+                "stop".to_string()
+            ]
+        );
     }
 
     #[test]
