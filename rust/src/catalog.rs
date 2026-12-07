@@ -23,6 +23,7 @@ use crate::targets::{
     netbeans::netbeans,
     node_gyp::NodeGyp,
     npm::Npm,
+    nuget::{NuGet, NuGetLegacy},
     nvidia::NvidiaShaders,
     pip::Pip,
     playwright::Playwright,
@@ -100,6 +101,8 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     targets.push(Box::new(choco_leftovers()));
     targets.push(Box::new(choco_shims()));
     targets.push(Box::new(choco_installers()));
+    targets.push(Box::new(NuGet::default()));
+    targets.push(Box::new(NuGetLegacy::default()));
     targets.push(Box::new(netbeans()));
     targets
 }
@@ -195,6 +198,8 @@ mod tests {
                 "choco-leftovers",
                 "choco-shims",
                 "choco-installers",
+                "nuget",
+                "nuget-legacy",
                 "netbeans-cache"
             ]
         );

@@ -24,6 +24,7 @@ pub mod memory_dumps;
 pub mod netbeans;
 pub mod node_gyp;
 pub mod npm;
+pub mod nuget;
 pub mod nvidia;
 pub mod pip;
 pub mod playwright;
