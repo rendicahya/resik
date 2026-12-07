@@ -187,7 +187,6 @@ pub fn remove_directory_content(path: &str, filter: &str, protected: &[String]) 
 #[derive(Clone, Debug)]
 pub struct AgedFile {
     pub path: PathBuf,
-    pub len: u64,
 }
 
 #[derive(Debug, Default)]
@@ -233,7 +232,7 @@ pub fn find_aged_files(path: &Path, before: SystemTime, include: &[String], recu
                 continue;
             }
             found.bytes += metadata.len();
-            found.files.push(AgedFile { path: entry.path(), len: metadata.len() });
+            found.files.push(AgedFile { path: entry.path() });
         }
     }
     found
@@ -449,7 +448,7 @@ mod tests {
         let temp = TempDir::new();
         let other = TempDir::new();
         let file = other.file("x.log", 1);
-        let removal = remove_aged_files(&[AgedFile { path: file.clone(), len: 1 }], &temp.str(), &none()).unwrap();
+        let removal = remove_aged_files(&[AgedFile { path: file.clone() }], &temp.str(), &none()).unwrap();
         assert_eq!(removal.errors.len(), 1);
         assert!(file.exists());
     }

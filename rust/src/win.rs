@@ -148,6 +148,7 @@ const HKEY_LOCAL_MACHINE: Handle = 0x8000_0002u32 as i32 as isize as Handle;
 const KEY_READ: u32 = 0x0002_0019;
 const KEY_SET_VALUE: u32 = 0x0002;
 const KEY_WOW64_64KEY: u32 = 0x0100;
+#[cfg(not(test))]
 const REG_DWORD: u32 = 4;
 const RRF_RT_REG_SZ: u32 = 0x0000_0002;
 const ERROR_SUCCESS: i32 = 0;

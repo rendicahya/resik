@@ -75,6 +75,7 @@ pub struct PickerState<'a> {
 
 impl PickerState<'_> {
     /// The selected targets in display order.
+    #[cfg(test)]
     pub fn selected_targets(&self) -> Vec<&dyn Target> {
         self.items.iter().filter(|i| i.selected).map(|i| i.target).collect()
     }

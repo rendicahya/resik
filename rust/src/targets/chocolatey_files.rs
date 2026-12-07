@@ -720,11 +720,7 @@ impl ChocoFiles {
             errors.extend(deletion::remove_directory_tree(folder, root, &protected)?.errors);
         }
         if !set.file.is_empty() {
-            let files: Vec<AgedFile> = set
-                .file
-                .iter()
-                .map(|f| AgedFile { path: PathBuf::from(f), len: std::fs::metadata(f).map(|m| m.len()).unwrap_or(0) })
-                .collect();
+            let files: Vec<AgedFile> = set.file.iter().map(|f| AgedFile { path: PathBuf::from(f) }).collect();
             errors.extend(deletion::remove_aged_files(&files, root, &protected)?.errors);
         }
         let after: Size = filesystem::measure_path_set(&all);

@@ -36,6 +36,7 @@ use crate::model::{Analysis, Category, CleanContext, CleanOutcome, Detection, Ri
 use crate::process::{AppControl, AppSpec};
 
 pub const PART_IDS: [&str; 4] = ["cache", "code-cache", "gpu-cache", "service-workers"];
+#[cfg(test)]
 pub const BROWSER_IDS: [&str; 5] = ["edge", "chrome", "brave", "comet", "vivaldi"];
 pub const APP_IDS: [&str; 4] = ["claude-desktop", "clickup", "vscode", "play-games"];
 

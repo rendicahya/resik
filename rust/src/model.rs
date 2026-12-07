@@ -39,6 +39,9 @@ pub enum Status {
     Skipped,
     AnalysisOnly,
     Unsupported,
+    // Part of the documented status set; like the PowerShell version, no
+    // target returns it yet.
+    #[allow(dead_code)]
     Unknown,
 }
 
@@ -68,6 +71,9 @@ pub struct TargetMeta {
     /// Lowercase letters, digits, and hyphens, starting with a letter or digit.
     pub id: String,
     pub name: String,
+    // Required target metadata; like the PowerShell version, nothing reads it
+    // outside the tests yet.
+    #[allow(dead_code)]
     pub category: Category,
     pub risk: Risk,
     pub description: String,

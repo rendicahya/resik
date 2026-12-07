@@ -31,6 +31,7 @@ use crate::util::wildcard_match;
 use crate::win::{self, ProcessInfo};
 
 /// The default cost of closing an app, for `AppControl::close_for_cleanup`.
+#[cfg(test)]
 pub const UNSAVED_WORK: &str = "Unsaved work in it is lost.";
 
 #[derive(Clone, Debug)]

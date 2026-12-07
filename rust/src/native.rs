@@ -37,7 +37,6 @@ pub enum RunStatus {
 pub struct NativeRun {
     /// The file name and arguments, for messages.
     pub command: String,
-    pub file_path: PathBuf,
     pub status: RunStatus,
     pub exit_code: Option<i32>,
     pub stdout: String,
@@ -62,7 +61,6 @@ impl NativeRun {
         };
         NativeRun {
             command,
-            file_path: file_path.to_path_buf(),
             status,
             exit_code,
             stdout: String::new(),
@@ -309,7 +307,6 @@ pub fn run(file_path: &Path, arguments: &[&str], timeout: Duration, working_dire
     let command = std::iter::once(file_name.as_str()).chain(arguments.iter().copied()).collect::<Vec<_>>().join(" ");
     let mut result = NativeRun {
         command: command.clone(),
-        file_path: file_path.to_path_buf(),
         status: RunStatus::NotFound,
         exit_code: None,
         stdout: String::new(),
