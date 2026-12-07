@@ -22,7 +22,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, AtomicI64, Ordering};
 
 use crate::console::Host;
-use crate::model::{Status, Target, TargetResult};
+use crate::model::{Status, Target, TargetMeta, TargetResult};
 use crate::report::{self, AnalysisGroup};
 use crate::util::{char_len, pad_left, pad_right};
 use crate::win;
@@ -100,7 +100,7 @@ pub fn new_state<'a>(targets: &[&'a dyn Target], analysis: &[TargetResult]) -> P
                 let group = report::analysis_group(result, Some(target));
                 let note = match group {
                     AnalysisGroup::Ready => String::new(),
-                    AnalysisGroup::ReportOnly => "report only".to_string(),
+                    AnalysisGroup::ReportOnly => report_only_note(target).to_string(),
                     AnalysisGroup::Skipped => "skipped".to_string(),
                     _ if result.status == Status::Failed => "analysis failed".to_string(),
                     _ => result.status.to_string(),
@@ -174,6 +174,13 @@ pub fn new_state<'a>(targets: &[&'a dyn Target], analysis: &[TargetResult]) -> P
         }
     }
     PickerState { items, rows, cursor: 0, top: 0 }
+}
+
+/// Why a target that was analyzed cannot be selected: it needs administrator
+/// rights (its description says so), or Resik leaves it to be cleaned by hand
+/// (analysis-only targets, and caches moved by a setting).
+fn report_only_note(target: &dyn Target) -> &'static str {
+    if target.meta().description.contains("Needs administrator rights") { "needs admin" } else { "clean manually" }
 }
 
 /// The sum of the sizes that are known, or `None` when none is.
@@ -322,19 +329,21 @@ pub fn apply(state: &mut PickerState, command: Command) -> PickerAction {
     PickerAction::Continue
 }
 
-/// A target's row: ID (indented under a heading), name, size, risk, note.
-fn format_item_row(item: &PickerItem, id_width: usize, name_width: usize, indent: usize) -> String {
+/// A target's row: name (indented under a heading), size, risk, note. The
+/// target ID is left out: the name says what it is in plain words.
+fn format_item_row(item: &PickerItem, name_width: usize, indent: usize) -> String {
     let meta = item.target.meta();
     let size = match item.estimated_bytes {
         Some(bytes) => report::format_size_u64(Some(bytes)),
         None if item.note.is_empty() => "?".to_string(),
         None => String::new(),
     };
-    let id = format!("{}{}", "  ".repeat(indent), meta.id);
+    let margin = 2 * indent;
+    let name =
+        format!("{}{}", " ".repeat(margin), report::limit_text(&display_name(meta, indent), name_width - margin));
     format!(
-        "{}  {}  {}  {}  {}",
-        pad_right(&id, id_width),
-        pad_right(&report::limit_text(&meta.name, name_width), name_width),
+        "{}  {}  {}  {}",
+        pad_right(&name, name_width),
         pad_left(&size, 9),
         pad_right(&meta.risk.to_string(), 6),
         item.note
@@ -343,15 +352,31 @@ fn format_item_row(item: &PickerItem, id_width: usize, name_width: usize, indent
     .to_string()
 }
 
-/// A group heading: its name across the ID and name columns, and the total
-/// size of its parts.
-fn format_group_row(state: &PickerState, row: &Row, id_width: usize, name_width: usize) -> String {
+/// A target's name as the picker shows it. Under its group's heading the
+/// group name is not repeated: "Google Chrome GPU shader cache" is listed as
+/// "GPU shader cache" below "Google Chrome".
+fn display_name(meta: &TargetMeta, indent: usize) -> String {
+    let rest = if indent > 0 && !meta.group.is_empty() {
+        meta.name.strip_prefix(meta.group.as_str()).and_then(|rest| rest.strip_prefix(' '))
+    } else {
+        None
+    };
+    match rest {
+        Some(rest) if !rest.is_empty() => {
+            let mut chars = rest.chars();
+            chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+        }
+        _ => meta.name.clone(),
+    }
+}
+
+/// A group heading: its name and the total size of its parts.
+fn format_group_row(state: &PickerState, row: &Row, width: usize) -> String {
     let members: Vec<&PickerItem> = row.members.iter().map(|&i| &state.items[i]).collect();
     let size = match total_bytes(members.iter().map(|m| m.estimated_bytes)) {
         Some(total) => report::format_size_u64(Some(total)),
         None => String::new(),
     };
-    let width = id_width + 2 + name_width;
     let note = if members.iter().any(|m| m.selectable) { "" } else { members[0].note.as_str() };
     format!(
         "{}  {}  {}  {}",
@@ -364,17 +389,18 @@ fn format_group_row(state: &PickerState, row: &Row, id_width: usize, name_width:
     .to_string()
 }
 
-/// Column widths that fit every row of the picker: (ID, name).
-fn layout(state: &PickerState) -> (usize, usize) {
-    let mut id_width = 2;
-    let mut name_width = 4;
+/// The width of the name column: the longest name (at most 34 characters,
+/// with its indent), and at least as wide as the "Target" header.
+fn layout(state: &PickerState) -> usize {
+    let mut name_width = 6;
     for row in state.rows.iter().filter(|r| r.kind == RowKind::Item) {
         let meta = state.items[row.members[0]].target.meta();
-        id_width = id_width.max(char_len(&meta.id) + 2 * row.indent);
-        name_width = name_width.max(char_len(&meta.name));
+        name_width = name_width.max((char_len(&display_name(meta, row.indent)) + 2 * row.indent).min(MAX_NAME_WIDTH));
     }
-    (id_width, name_width.min(30))
+    name_width
 }
+
+const MAX_NAME_WIDTH: usize = 34;
 
 /// Write-Host's foreground colors that the picker uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -426,13 +452,8 @@ pub fn format_screen(
         lines.push(ScreenLine { text: pad_right(&report::limit_text(text, limit), limit), color, row });
     };
 
-    let (id_width, name_width) = layout(state);
-    let header = format!(
-        "      {}  {}  {}  Risk",
-        pad_right("Target", id_width),
-        pad_right("", name_width),
-        pad_left("Size", 9)
-    );
+    let name_width = layout(state);
+    let header = format!("      {}  {}  Risk", pad_right("Target", name_width), pad_left("Size", 9));
     let help = if mouse {
         "Up/Down move   Space or click select   A all   N none   Enter confirm   Q cancel"
     } else {
@@ -469,7 +490,7 @@ pub fn format_screen(
                     _ => Some(Color::White),
                 }
             };
-            (box_text, format_group_row(state, row, id_width, name_width), color)
+            (box_text, format_group_row(state, row, name_width), color)
         } else {
             let item = &state.items[row.members[0]];
             let box_text = if !item.selectable {
@@ -488,7 +509,7 @@ pub fn format_screen(
             } else {
                 None
             };
-            (box_text, format_item_row(item, id_width, name_width, row.indent), color)
+            (box_text, format_item_row(item, name_width, row.indent), color)
         };
         add(&format!("{pointer} {box_text} {text}"), color, Some(index));
     }
@@ -742,11 +763,11 @@ pub fn parse_numbered(text: Option<&str>, count: usize) -> NumberedAnswer {
 pub fn numbered_selection(state: &mut PickerState, title: &str, host: &mut dyn Host) -> PickerAction {
     host.write_line(title);
     host.write_line("");
-    let (id_width, name_width) = layout(state);
+    let name_width = layout(state);
     let mut number = 0;
     for row in &state.rows {
         if row.kind == RowKind::Group {
-            host.write_line(&format!("     {}", format_group_row(state, row, id_width, name_width)));
+            host.write_line(&format!("     {}", format_group_row(state, row, name_width)));
             continue;
         }
         let item = &state.items[row.members[0]];
@@ -756,7 +777,7 @@ pub fn numbered_selection(state: &mut PickerState, title: &str, host: &mut dyn H
         } else {
             "   -".to_string()
         };
-        host.write_line(&format!("{label} {}", format_item_row(item, id_width, name_width, row.indent)));
+        host.write_line(&format!("{label} {}", format_item_row(item, name_width, row.indent)));
     }
     host.write_line("");
     let selectable: Vec<usize> = (0..state.items.len()).filter(|&i| state.items[i].selectable).collect();
@@ -893,7 +914,7 @@ mod tests {
     use super::*;
     use crate::console::testing::TestHost;
     use crate::model::testing::FakeTarget;
-    use crate::model::{Operation, TargetMeta};
+    use crate::model::{Category, Operation, Risk, TargetMeta};
 
     fn result(id: &str, status: Status, bytes: Option<u64>, message: &str) -> TargetResult {
         TargetResult { estimated_bytes: bytes, ..TargetResult::new(id, Operation::Analyze, status, message) }
@@ -1027,13 +1048,13 @@ mod tests {
         assert_eq!(
             text[3..10],
             [
-                "      Target                        Size  Risk",
-                "  [ ] B                           4.5 KB",
-                "  [ ]   b-cache  Fake b-cache     1.0 KB  Low",
-                "> [ ]   b-code   Fake b-code      3.0 KB  Low",
-                "  [ ]   b-sw     Fake b-sw         512 B  Low",
-                "  [ ] uv         Fake uv          2.0 KB  Low",
-                "  [ ] pip        Fake pip         1.0 KB  Low",
+                "      Target               Size  Risk",
+                "  [ ] B                  4.5 KB",
+                "  [ ]   Fake b-cache     1.0 KB  Low",
+                "> [ ]   Fake b-code      3.0 KB  Low",
+                "  [ ]   Fake b-sw         512 B  Low",
+                "  [ ] Fake uv            2.0 KB  Low",
+                "  [ ] Fake pip           1.0 KB  Low",
             ]
         );
     }
@@ -1057,7 +1078,7 @@ mod tests {
         assert_eq!(numbered_selection(&mut state, "Select targets to clean", &mut host), PickerAction::Confirm);
         assert_eq!(selected(&state), ["b-code"]);
         assert!(host.out.iter().any(|l| l.starts_with("     B ")));
-        assert!(host.out.iter().any(|l| l.starts_with("  2)   b-code ")));
+        assert!(host.out.iter().any(|l| l.starts_with("  2)   Fake b-code ")));
     }
 
     #[test]
@@ -1102,9 +1123,45 @@ mod tests {
         let (targets, analysis) = basic_targets();
         let state = new_state(&refs(&targets), &analysis);
         assert_eq!(ids(&state), ["uv", "pip", "conda"]);
-        assert_eq!(state.items[2].note, "report only");
+        assert_eq!(state.items[2].note, "clean manually");
         assert_eq!(state.items[0].note, "");
         assert_eq!(state.items[0].details, "C:\\uv\\cache");
+    }
+
+    #[test]
+    fn says_a_target_needs_administrator_rights_when_its_description_does() {
+        let mut target = FakeTarget::new("logs", Some(1)).analysis_only();
+        target.meta.description = "Deletes old logs. Needs administrator rights.".to_string();
+        let targets = vec![target];
+        let state = new_state(&refs(&targets), &[result("logs", Status::AnalysisOnly, Some(1), "")]);
+        assert!(!state.items[0].selectable);
+        assert_eq!(state.items[0].note, "needs admin");
+    }
+
+    #[test]
+    fn does_not_repeat_the_group_name_under_its_heading() {
+        let meta = |name: &str| TargetMeta::new("x", name, Category::Apps, Risk::Low, "d").group("Google Chrome");
+        assert_eq!(display_name(&meta("Google Chrome GPU shader cache"), 1), "GPU shader cache");
+        assert_eq!(display_name(&meta("Google Chrome cached images and files"), 1), "Cached images and files");
+        // Outside a heading (a group of one), and when the name does not
+        // start with the group's name, the whole name is shown.
+        assert_eq!(display_name(&meta("Google Chrome GPU shader cache"), 0), "Google Chrome GPU shader cache");
+        assert_eq!(display_name(&meta("Google Chromebook cache"), 1), "Google Chromebook cache");
+        assert_eq!(display_name(&meta("Google Chrome"), 1), "Google Chrome");
+    }
+
+    #[test]
+    fn shortens_a_long_name_to_the_column_keeping_its_indent() {
+        let mut target = FakeTarget::new("long", Some(1));
+        target.meta.name = "A very long target name that goes on and on".to_string();
+        let targets = vec![target];
+        let mut state = new_state(&refs(&targets), &[result("long", Status::AnalysisOnly, Some(1), "")]);
+        let text = texts(&format_screen(&mut state, "t", 100, 0, false));
+        assert_eq!(text[4], "> [ ] A very long target name that go...        1 B  Low");
+        assert_eq!(
+            format_item_row(&state.items[0], MAX_NAME_WIDTH, 1),
+            "  A very long target name that ...        1 B  Low"
+        );
     }
 
     #[test]
@@ -1202,10 +1259,10 @@ mod tests {
                 "Select targets to clean",
                 "Up/Down move   Space select   A all   N none   Enter confirm   Q cancel",
                 "",
-                "      Target                   Size  Risk",
-                "> [x] uv     Fake uv        2.0 KB  Low",
-                "  [x] pip    Fake pip       1.0 KB  Low",
-                "  [-] conda  Fake conda     4.0 KB  Low     report only",
+                "      Target           Size  Risk",
+                "> [x] Fake uv        2.0 KB  Low",
+                "  [x] Fake pip       1.0 KB  Low",
+                "  [-] Fake conda     4.0 KB  Low     clean manually",
                 "",
                 "  C:\\uv\\cache",
                 "  Selected: 2 targets, about 3.0 KB",
@@ -1401,7 +1458,7 @@ mod tests {
         // Number 2 is pip; scoop was not found and has no row.
         assert_eq!(selected(&state), ["pip"]);
         assert_eq!(host.prompts.len(), 2);
-        assert!(host.out.iter().any(|l| l.starts_with("  2) pip ")));
+        assert!(host.out.iter().any(|l| l.starts_with("  2) Fake pip ")));
         assert!(host.out.contains(&"Enter numbers from 1 to 2, separated by commas or spaces.".to_string()));
     }
 

@@ -61,16 +61,17 @@ Run `resik` with no options to pick what to clean from a list:
 Select targets to clean
 Up/Down move   Space or click select   A all   N none   Enter confirm   Q cancel
 
-      Target                                                         Size  Risk
-> [x] uv                        uv cache                           1.9 GB  Low
-  [~] Google Chrome                                                1.4 GB
-  [x]   chrome-cache            Google Chrome cached images...     1.1 GB  Low
-  [x]   chrome-code-cache       Google Chrome compiled scri...   260.0 MB  Low
-  [ ]   chrome-gpu-cache        Google Chrome GPU shader cache    12.0 MB  Low
-  [ ]   chrome-service-workers  Google Chrome service worke...    45.0 MB  Medium
-  [ ] pip                       pip cache                        300.0 MB  Low
-  [ ] choco                     Chocolatey HTTP cache                   ?  Low
-  [-] jetbrains                 JetBrains IDE caches             520.0 MB  Low     report only
+      Target                          Size  Risk
+> [x] uv cache                      1.9 GB  Low
+  [~] Google Chrome                 1.4 GB
+  [x]   Cached images and files     1.1 GB  Low
+  [x]   Compiled script cache     260.0 MB  Low
+  [ ]   GPU shader cache           12.0 MB  Low
+  [ ]   Service worker data        45.0 MB  Medium
+  [ ] pip cache                   300.0 MB  Low
+  [ ] Chocolatey HTTP cache              ?  Low
+  [-] Windows Update cleanup             ?  Medium  needs admin
+  [-] JetBrains IDE caches        520.0 MB  Low     clean manually
 
   ~\AppData\Local\uv\cache (5145 files)
   Selected: 3 targets, about 3.3 GB
@@ -81,11 +82,12 @@ Chocolatey's) are listed together under its name; selecting the name selects all
 except the ones never chosen by "select all" (`[~]` means some are selected).
 Clicking a row selects it like Space, and the mouse wheel moves the cursor, in
 consoles that report mouse input (Windows Terminal and the classic console;
-Shift+drag still selects text in Windows Terminal). Targets whose analysis
-failed, or that Resik only measures (see [Analysis only](#analysis-only)), are
-shown as `[-]` and cannot be selected; tools that are not installed are not
-shown. `?` means the size cannot be measured in advance, and `~` is
-your user profile folder. The line under the list shows details for the target
+Shift+drag still selects text in Windows Terminal). Targets that cannot be
+selected are shown as `[-]` with the reason: `needs admin` (run Resik in a
+terminal opened with "Run as administrator"), `clean manually` (Resik only
+measures it; see [Analysis only](#analysis-only)), or `analysis failed`. Tools
+that are not installed are not shown. `?` means the size cannot be measured in
+advance, and `~` is your user profile folder. The line under the list shows details for the target
 under the cursor.
 Nothing is selected at first. After you press Enter, Resik shows what it will
 remove and asks for confirmation. When output is redirected, or the terminal
