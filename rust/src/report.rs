@@ -95,7 +95,7 @@ pub fn display_text(text: &str, user_profile: &str) -> String {
     result
 }
 
-fn display(text: &str) -> String {
+pub fn display(text: &str) -> String {
     display_text(text, &crate::win::user_profile())
 }
 

@@ -18,6 +18,7 @@ mod filesystem;
 mod json;
 mod model;
 mod native;
+mod picker;
 mod process;
 mod report;
 mod selection;

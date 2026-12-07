@@ -8,6 +8,7 @@
 use crate::args::{self, OPTION_SPECS, Options};
 use crate::console::{CleanupAnswer, Host, parse_cleanup_answer};
 use crate::model::{CleanContext, Status, Target, TargetResult};
+use crate::picker::PickerMode;
 use crate::report::{self, AnalysisGroup};
 use crate::util::pad_right;
 
@@ -31,15 +32,20 @@ pub fn help_text(targets: &[Box<dyn Target>]) -> String {
     let target_lines: Vec<String> =
         targets.iter().map(|t| format!("  {}{}", pad_right(&t.meta().id, id_width), t.meta().name)).collect();
 
-    // The picker and the notes about individual targets are added to this
-    // text as they are ported from the PowerShell version.
     format!(
         "Resik {VERSION} - safe cleanup for Windows and developer-tool caches.
 
 Usage:
+  resik
+  resik --dry-run
   resik --dry-run --all
   resik --only <id>[,<id>...]
   resik --non-interactive --force --only <id>[,<id>...]
+
+Without --all or --only, Resik analyzes every target and shows a list to pick
+from: Up/Down move, Space or a click selects, A selects all, N selects none,
+Enter confirms, Q or Esc cancels. The parts of a browser or of Chocolatey are
+listed under its name, which selects them all at once.
 
 Options:
 {}
@@ -99,12 +105,9 @@ pub fn run(arguments: &[String], targets: &[Box<dyn Target>], host: &mut dyn Hos
     if !options.all && !has_only {
         if options.non_interactive {
             host.write_error("--non-interactive requires --all or --only <id>[,<id>...].");
-        } else {
-            host.write_error(
-                "The target picker is not available in this build yet. Use --all or --only <id>[,<id>...]. See: resik --help",
-            );
+            return 2;
         }
-        return 2;
+        return interactive_run(host, targets, &options);
     }
 
     let indexes = match crate::selection::resolve(targets, options.all, options.only.as_deref()) {
@@ -139,6 +142,52 @@ pub fn run(arguments: &[String], targets: &[Box<dyn Target>], host: &mut dyn Hos
         return if analysis_failed { 1 } else { 0 };
     }
     cleanup_step(host, &selected, &analysis, &options, analysis_failed)
+}
+
+/// Analyzes every target, lets the user pick some, then analyzes (dry run)
+/// or confirms and cleans the picked ones.
+fn interactive_run(host: &mut dyn Host, targets: &[Box<dyn Target>], options: &Options) -> i32 {
+    let mode = host.picker_mode();
+    if mode == PickerMode::None {
+        host.write_error(
+            "Interactive selection needs a terminal. Use --all or --only <id>[,<id>...]. See: resik --help",
+        );
+        return 2;
+    }
+    if targets.is_empty() {
+        host.write_line("No cleanup targets are registered yet.");
+        return 0;
+    }
+
+    let all: Vec<&dyn Target> = targets.iter().map(|t| t.as_ref()).collect();
+    host.write_line("Analyzing targets...");
+    let analysis = crate::analysis::analyze_all(&all, &|_| {});
+    host.write_line("");
+    let choice = crate::picker::select(&all, &analysis, mode, options.dry_run, host);
+    host.write_line("");
+    if choice.cancelled {
+        host.write_line("Cancelled. Nothing was changed.");
+        return 0;
+    }
+    let selected = choice.targets;
+    if selected.is_empty() {
+        host.write_line("Nothing selected. Nothing was changed.");
+        return 0;
+    }
+
+    let selected_analysis: Vec<TargetResult> =
+        analysis.into_iter().filter(|r| selected.iter().any(|t| t.meta().id == r.target_id)).collect();
+    if options.dry_run {
+        host.write_line("Dry run: nothing will be modified.");
+        host.write_line("");
+        for line in report::format_summary(&selected_analysis, &selected, host.report_width(), false) {
+            host.write_line(&line);
+        }
+        write_drive_space(host, "Free space:");
+        write_dry_run_hint(host, &selected_analysis, &selected);
+        return 0;
+    }
+    cleanup_step(host, &selected, &selected_analysis, options, false)
 }
 
 /// Prints the free space of each fixed drive after a blank line.
@@ -243,6 +292,8 @@ mod tests {
     use crate::console::testing::TestHost;
     use crate::model::testing::FakeTarget;
     use crate::model::{CleanOutcome, Detection};
+    use crate::picker::Command;
+    use crate::picker::testing::FakeScreen;
     use std::sync::Arc;
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -318,9 +369,112 @@ mod tests {
             assert_eq!(run(&args(list), &targets, &mut host), 2, "{list:?}");
             assert_eq!(host.err, vec![message.to_string()]);
         }
+    }
+
+    fn picker_host(commands: &[Command], answers: &[&str]) -> TestHost {
+        let mut host = TestHost::interactive(answers);
+        host.picker_mode = PickerMode::Keys;
+        host.screen = FakeScreen::with_commands(commands);
+        host
+    }
+
+    fn two_targets() -> (Arc<FakeTarget>, Arc<FakeTarget>, Vec<Box<dyn Target>>) {
+        let a = Arc::new(FakeTarget::new("a", Some(1)));
+        let b = Arc::new(FakeTarget::new("b", Some(1)));
+        let targets = catalog(&[a.clone(), b.clone()]);
+        (a, b, targets)
+    }
+
+    #[test]
+    fn opens_the_picker_without_a_selection() {
+        let (_, _, targets) = two_targets();
+        for list in [&[][..], &["--force"]] {
+            let mut host = picker_host(&[Command::Cancel], &[]);
+            assert_eq!(run(&args(list), &targets, &mut host), 0);
+            assert!(host.err.is_empty());
+            assert_eq!(host.out[0], "Analyzing targets...");
+            assert!(host.screen.lines[0].starts_with("Select targets to clean"));
+            // Both targets were analyzed and can be selected.
+            assert_eq!(
+                host.screen.lines.iter().filter(|l| l.starts_with("  [ ] ") || l.starts_with("> [ ] ")).count(),
+                2
+            );
+            assert!(host.text().ends_with("Cancelled. Nothing was changed."));
+        }
+    }
+
+    #[test]
+    fn cleans_only_the_picked_targets_after_confirmation() {
+        let (a, b, targets) = two_targets();
+        let mut host = picker_host(&[Command::Down, Command::Toggle, Command::Confirm], &["y"]);
+        assert_eq!(run(&args(&[]), &targets, &mut host), 0);
+        assert_eq!(host.prompts, ["Clean these targets? [y/N, a = yes to all]"]);
+        assert_eq!((a.calls(), b.calls()), (0, 1));
+
+        let mut host = picker_host(&[Command::Toggle, Command::Confirm], &["n"]);
+        assert_eq!(run(&args(&[]), &targets, &mut host), 0);
+        assert_eq!((a.calls(), b.calls()), (0, 1));
+    }
+
+    #[test]
+    fn force_skips_the_confirmation_but_not_the_picker() {
+        let (a, b, targets) = two_targets();
+        let mut host = picker_host(&[Command::Toggle, Command::Confirm], &[]);
+        assert_eq!(run(&args(&["-f"]), &targets, &mut host), 0);
+        assert!(host.prompts.is_empty());
+        assert_eq!((a.calls(), b.calls()), (1, 0));
+    }
+
+    #[test]
+    fn changes_nothing_when_nothing_is_picked() {
+        let (a, b, targets) = two_targets();
+        let mut host = picker_host(&[Command::Confirm], &["y"]);
+        assert_eq!(run(&args(&[]), &targets, &mut host), 0);
+        assert!(host.prompts.is_empty());
+        assert!(host.text().ends_with("Nothing selected. Nothing was changed."));
+        assert_eq!((a.calls(), b.calls()), (0, 0));
+    }
+
+    #[test]
+    fn dry_run_reports_only_the_picked_targets_and_never_cleans() {
+        let (a, b, targets) = two_targets();
+        let mut host = picker_host(&[Command::Toggle, Command::Confirm], &["y"]);
+        assert_eq!(run(&args(&["--dry-run"]), &targets, &mut host), 0);
+        assert!(host.screen.lines[0].contains("dry run; nothing will be changed"));
+        assert!(host.prompts.is_empty());
+        assert_eq!((a.calls(), b.calls()), (0, 0));
+        assert!(host.out.contains(&"Dry run: nothing will be modified.".to_string()));
+        assert!(host.out.iter().any(|l| l.starts_with("  a  ")));
+        assert!(!host.out.iter().any(|l| l.starts_with("  b  ")));
+        assert!(host.text().ends_with("To clean, run: resik --only a"));
+    }
+
+    #[test]
+    fn uses_the_numbered_list_when_the_terminal_has_no_key_input() {
+        let (a, b, targets) = two_targets();
+        let mut host = TestHost::interactive(&["2", "y"]);
+        host.picker_mode = PickerMode::Numbered;
+        assert_eq!(run(&args(&[]), &targets, &mut host), 0);
+        assert!(host.screen.lines.is_empty());
+        assert_eq!((a.calls(), b.calls()), (0, 1));
+    }
+
+    #[test]
+    fn exits_2_without_analyzing_when_nobody_can_answer_the_picker() {
+        let analyzed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = analyzed.clone();
+        let target = Arc::new(FakeTarget::new("a", None).with_analyze(move || {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(Default::default())
+        }));
         let mut host = TestHost::interactive(&[]);
-        assert_eq!(run(&args(&[]), &targets, &mut host), 2);
-        assert!(host.err[0].contains("picker is not available"));
+        assert_eq!(run(&args(&[]), &catalog(&[target]), &mut host), 2);
+        assert_eq!(
+            host.err,
+            ["resik: Interactive selection needs a terminal. Use --all or --only <id>[,<id>...]. See: resik --help"]
+        );
+        assert!(!analyzed.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(host.out.is_empty());
     }
 
     #[test]

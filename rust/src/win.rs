@@ -467,14 +467,188 @@ pub fn drive_space() -> Vec<DriveSpace> {
 
 /// The console window's width in columns, or `None` without a console.
 pub fn console_width() -> Option<usize> {
+    let info = screen_buffer_info()?;
+    let width = i32::from(info.window.right) - i32::from(info.window.left) + 1;
+    usize::try_from(width).ok().filter(|&w| w > 0)
+}
+
+fn screen_buffer_info() -> Option<ConsoleScreenBufferInfo> {
     let mut info = ConsoleScreenBufferInfo::default();
     // SAFETY: GetStdHandle has no preconditions; `info` is plain data.
     let ok = unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut info) };
-    if ok == 0 {
-        return None;
+    (ok != 0).then_some(info)
+}
+
+// The interactive picker's console calls (wincon.h, consoleapi.h).
+const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+const KEY_EVENT: u16 = 0x0001;
+const MOUSE_EVENT: u16 = 0x0002;
+const FROM_LEFT_1ST_BUTTON_PRESSED: u32 = 0x0001;
+const DOUBLE_CLICK: u32 = 0x0002;
+const MOUSE_WHEELED: u32 = 0x0004;
+const WAIT_OBJECT_0: u32 = 0;
+const WAIT_TIMEOUT: u32 = 0x102;
+pub const ENABLE_MOUSE_INPUT: u32 = 0x0010;
+pub const ENABLE_QUICK_EDIT_MODE: u32 = 0x0040;
+pub const ENABLE_EXTENDED_FLAGS: u32 = 0x0080;
+
+/// INPUT_RECORD: the event type, then a 16-byte union of KEY_EVENT_RECORD
+/// and MOUSE_EVENT_RECORD, read here as four little-endian u32 values.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct InputRecord {
+    event_type: u16,
+    _padding: u16,
+    event: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct ConsoleCursorInfo {
+    size: u32,
+    visible: Bool,
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetConsoleMode(console: Handle, mode: *mut u32) -> Bool;
+    fn SetConsoleMode(console: Handle, mode: u32) -> Bool;
+    fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+    fn ReadConsoleInputW(console: Handle, buffer: *mut InputRecord, length: u32, read: *mut u32) -> Bool;
+    fn SetConsoleCursorPosition(console: Handle, position: Coord) -> Bool;
+    fn GetConsoleCursorInfo(console: Handle, info: *mut ConsoleCursorInfo) -> Bool;
+    fn SetConsoleCursorInfo(console: Handle, info: *const ConsoleCursorInfo) -> Bool;
+    fn SetConsoleTextAttribute(console: Handle, attributes: u16) -> Bool;
+}
+
+fn input_handle() -> Handle {
+    // SAFETY: GetStdHandle has no preconditions.
+    unsafe { GetStdHandle(STD_INPUT_HANDLE) }
+}
+
+fn output_handle() -> Handle {
+    // SAFETY: GetStdHandle has no preconditions.
+    unsafe { GetStdHandle(STD_OUTPUT_HANDLE) }
+}
+
+/// The console input mode, or `None` when standard input is not a console.
+pub fn console_input_mode() -> Option<u32> {
+    let mut mode = 0u32;
+    // SAFETY: `mode` is a valid u32 to write to.
+    let ok = unsafe { GetConsoleMode(input_handle(), &mut mode) };
+    (ok != 0).then_some(mode)
+}
+
+pub fn set_console_input_mode(mode: u32) -> bool {
+    // SAFETY: plain values only.
+    unsafe { SetConsoleMode(input_handle(), mode) != 0 }
+}
+
+/// A key press, a left click, or a wheel turn read from the console.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsoleInput {
+    Key {
+        virtual_key: u16,
+        character: u16,
+    },
+    /// The clicked console buffer row.
+    Click {
+        y: i64,
+    },
+    /// Positive away from the user.
+    Wheel {
+        delta: i16,
+    },
+}
+
+/// Waits up to `timeout_ms` for a key press, a left click, or a wheel turn.
+/// `Ok(None)` when none arrived, so the caller can notice Ctrl+C between
+/// calls; `Err` when the console cannot be read.
+pub fn read_console_input(timeout_ms: u32) -> Result<Option<ConsoleInput>, ()> {
+    let handle = input_handle();
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(u64::from(timeout_ms));
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now()).as_millis();
+        if left == 0 {
+            return Ok(None);
+        }
+        // SAFETY: plain values only.
+        match unsafe { WaitForSingleObject(handle, left as u32) } {
+            WAIT_OBJECT_0 => {}
+            WAIT_TIMEOUT => return Ok(None),
+            _ => return Err(()),
+        }
+        let mut record = InputRecord::default();
+        let mut read = 0u32;
+        // SAFETY: the buffer holds one record, the length passed.
+        if unsafe { ReadConsoleInputW(handle, &mut record, 1, &mut read) } == 0 {
+            return Err(());
+        }
+        if read == 0 {
+            continue;
+        }
+        let [first, second, third, fourth] = record.event;
+        if record.event_type == KEY_EVENT && first != 0 {
+            return Ok(Some(ConsoleInput::Key { virtual_key: (second >> 16) as u16, character: (third >> 16) as u16 }));
+        }
+        if record.event_type == MOUSE_EVENT {
+            let (buttons, flags) = (second, fourth);
+            let press = (flags == 0 || flags == DOUBLE_CLICK) && buttons & FROM_LEFT_1ST_BUTTON_PRESSED != 0;
+            if press {
+                return Ok(Some(ConsoleInput::Click { y: i64::from((first >> 16) as u16 as i16) }));
+            }
+            if flags == MOUSE_WHEELED {
+                return Ok(Some(ConsoleInput::Wheel { delta: (buttons >> 16) as u16 as i16 }));
+            }
+        }
     }
-    let width = i32::from(info.window.right) - i32::from(info.window.left) + 1;
-    usize::try_from(width).ok().filter(|&w| w > 0)
+}
+
+/// The console window's height in lines, or `None` without a console.
+pub fn console_height() -> Option<usize> {
+    let info = screen_buffer_info()?;
+    let height = i32::from(info.window.bottom) - i32::from(info.window.top) + 1;
+    usize::try_from(height).ok()
+}
+
+/// The cursor's row in the console buffer.
+pub fn console_cursor_row() -> Option<i64> {
+    screen_buffer_info().map(|info| i64::from(info.cursor_position.y))
+}
+
+/// Moves the cursor to the start of a console buffer row.
+pub fn set_console_cursor_row(row: i64) {
+    let y = row.clamp(0, i64::from(i16::MAX)) as i16;
+    // SAFETY: plain values only.
+    unsafe { SetConsoleCursorPosition(output_handle(), Coord { x: 0, y }) };
+}
+
+pub fn console_cursor_visible() -> Option<bool> {
+    let mut info = ConsoleCursorInfo::default();
+    // SAFETY: `info` is plain data.
+    let ok = unsafe { GetConsoleCursorInfo(output_handle(), &mut info) };
+    (ok != 0).then_some(info.visible != 0)
+}
+
+pub fn set_console_cursor_visible(visible: bool) {
+    let mut info = ConsoleCursorInfo::default();
+    // SAFETY: `info` is plain data.
+    unsafe {
+        if GetConsoleCursorInfo(output_handle(), &mut info) != 0 {
+            info.visible = Bool::from(visible);
+            SetConsoleCursorInfo(output_handle(), &info);
+        }
+    }
+}
+
+/// The console's text attributes (colors), or `None` without a console.
+pub fn console_text_attribute() -> Option<u16> {
+    screen_buffer_info().map(|info| info.attributes)
+}
+
+pub fn set_console_text_attribute(attributes: u16) {
+    // SAFETY: plain values only.
+    unsafe { SetConsoleTextAttribute(output_handle(), attributes) };
 }
 
 /// True when Resik runs elevated.

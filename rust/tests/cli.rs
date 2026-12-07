@@ -35,7 +35,7 @@ fn version() {
 fn help() {
     let output = resik(&["-h"]);
     assert_eq!(output.status.code(), Some(0));
-    assert!(stdout(&output).contains("Usage:\n  resik --dry-run --all\n"));
+    assert!(stdout(&output).contains("Usage:\n  resik\n  resik --dry-run\n  resik --dry-run --all\n"));
 }
 
 #[test]
@@ -62,9 +62,15 @@ fn value_forms_reach_the_parser_unchanged() {
 }
 
 #[test]
-fn bare_resik_without_picker_exits_2() {
+fn bare_resik_refuses_the_picker_when_input_is_redirected() {
+    // Input is redirected here, so no picker can open and nothing is analyzed.
     let output = resik(&[]);
     assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "resik: Interactive selection needs a terminal. Use --all or --only <id>[,<id>...]. See: resik --help\n"
+    );
+    assert!(stdout(&output).is_empty());
 }
 
 #[test]

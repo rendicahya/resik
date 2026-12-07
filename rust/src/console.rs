@@ -3,6 +3,7 @@
 
 use std::io::{BufRead, IsTerminal, Write};
 
+use crate::picker::{ConsoleScreen, PickerAction, PickerMode, PickerState};
 use crate::win::DriveSpace;
 
 /// The answer to "Clean these targets?".
@@ -48,6 +49,10 @@ pub trait Host {
     /// Shows `prompt` and reads one line; `None` at end of input.
     fn read_line(&mut self, prompt: &str) -> Option<String>;
     fn drive_space(&self) -> Vec<DriveSpace>;
+    /// How the user can pick targets.
+    fn picker_mode(&self) -> PickerMode;
+    /// Runs the full picker; the selection is left in `state`.
+    fn show_picker(&mut self, state: &mut PickerState<'_>, title: &str) -> PickerAction;
 }
 
 /// The real console.
@@ -89,11 +94,33 @@ impl Host for ConsoleHost {
     fn drive_space(&self) -> Vec<DriveSpace> {
         crate::win::drive_space()
     }
+
+    /// `None` when input is redirected, `Numbered` when output is redirected
+    /// or input is not a console (a terminal that passes keys through a pipe),
+    /// otherwise `Keys`.
+    fn picker_mode(&self) -> PickerMode {
+        if !std::io::stdin().is_terminal() {
+            return PickerMode::None;
+        }
+        if !std::io::stdout().is_terminal()
+            || crate::win::console_input_mode().is_none()
+            || crate::win::console_width().is_none()
+        {
+            return PickerMode::Numbered;
+        }
+        PickerMode::Keys
+    }
+
+    fn show_picker(&mut self, state: &mut PickerState<'_>, title: &str) -> PickerAction {
+        let mut screen = ConsoleScreen::open();
+        crate::picker::show(state, title, &mut screen)
+    }
 }
 
 #[cfg(test)]
 pub mod testing {
     use super::*;
+    use crate::picker::testing::FakeScreen;
 
     /// A host that records output and answers prompts from a list.
     #[derive(Default)]
@@ -105,6 +132,9 @@ pub mod testing {
         pub answers: Vec<String>,
         pub prompts: Vec<String>,
         pub drives: Vec<DriveSpace>,
+        pub picker_mode: PickerMode,
+        /// The console the full picker draws on.
+        pub screen: FakeScreen,
     }
 
     impl TestHost {
@@ -140,6 +170,12 @@ pub mod testing {
         }
         fn drive_space(&self) -> Vec<DriveSpace> {
             self.drives.clone()
+        }
+        fn picker_mode(&self) -> PickerMode {
+            self.picker_mode
+        }
+        fn show_picker(&mut self, state: &mut PickerState<'_>, title: &str) -> PickerAction {
+            crate::picker::show(state, title, &mut self.screen)
         }
     }
 }
