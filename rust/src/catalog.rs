@@ -17,8 +17,11 @@ use crate::targets::{
     error_reports::error_reports,
     firefox::firefox,
     go::{go_build, go_modules},
+    gradle::Gradle,
     huggingface::HuggingFace,
     internet_cache::InternetCache,
+    jetbrains::{JetBrains, JetBrainsLeftovers},
+    maven::Maven,
     memory_dumps::{CrashDumps, memory_dumps},
     netbeans::netbeans,
     node_gyp::NodeGyp,
@@ -103,7 +106,11 @@ pub fn targets() -> Vec<Box<dyn Target>> {
     targets.push(Box::new(choco_installers()));
     targets.push(Box::new(NuGet::default()));
     targets.push(Box::new(NuGetLegacy::default()));
+    targets.push(Box::new(JetBrainsLeftovers::default()));
     targets.push(Box::new(netbeans()));
+    targets.push(Box::new(Gradle::default()));
+    targets.push(Box::new(Maven::default()));
+    targets.push(Box::new(JetBrains::default()));
     targets
 }
 
@@ -200,7 +207,11 @@ mod tests {
                 "choco-installers",
                 "nuget",
                 "nuget-legacy",
-                "netbeans-cache"
+                "jetbrains-leftovers",
+                "netbeans-cache",
+                "gradle",
+                "maven",
+                "jetbrains",
             ]
         );
     }

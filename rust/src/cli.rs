@@ -53,11 +53,13 @@ also say yes to every later question about a folder, IDE version, or reset.
 --force skips only the first question. With --non-interactive, or when
 input is redirected, cleanup requires --force.
 
-recycle-bin, screenshots, windows-old, edge-profile, and scoop-persist delete
-files that cannot be recovered and are never chosen by --all or by \"select
-all\"; neither are the *-service-workers browser parts and choco-installers.
-edge-profile and scoop-persist ask before deleting, even with --force (unless
-you answered a), and remove nothing without a terminal.
+recycle-bin, screenshots, windows-old, edge-profile, scoop-persist, and
+jetbrains-leftovers delete files that cannot be recovered and are never chosen
+by --all or by \"select all\"; neither are the *-service-workers browser parts
+and choco-installers.
+edge-profile,
+scoop-persist, and jetbrains-leftovers ask before deleting, even with --force
+(unless you answered a), and remove nothing without a terminal.
 Browser, app, and IDE targets ask to close the browser or app when it is
 running, even after a; without a terminal they are skipped.
 windows-update, windows-logs, defender, error-reports, memory-dumps,

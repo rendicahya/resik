@@ -477,13 +477,7 @@ impl ChocoFiles {
         if !Path::new(&file).is_file() {
             return Ok(String::new());
         }
-        let bytes =
-            std::fs::read(&file).map_err(|e| format!("Could not read {file}: {}", crate::util::io_reason(&e)))?;
-        let text = match bytes.strip_prefix(&[0xFF, 0xFE]) {
-            Some(utf16) => utf16_le(utf16),
-            None => String::from_utf8(bytes).map_err(|_| format!("Could not read {file}: it is not UTF-8."))?,
-        };
-        let document = crate::xml::parse(&text).map_err(|e| format!("Could not read {file}: {e}"))?;
+        let document = crate::xml::load(&file).map_err(|e| format!("Could not read {file}: {e}"))?;
         if document.name != "chocolatey" {
             return Ok(String::new());
         }

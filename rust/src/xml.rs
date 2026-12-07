@@ -1,7 +1,7 @@
 //! A small XML reader for configuration files (Chocolatey's
-//! chocolatey.config), so Resik needs no XML crate. It reads elements and
-//! their attributes, skips text, comments, CDATA, and the XML declaration,
-//! and rejects a document that is not well formed, the way .NET's
+//! chocolatey.config, Maven's settings.xml), so Resik needs no XML crate. It
+//! reads elements, their attributes, and their text (CDATA included), skips
+//! comments and the XML declaration, and rejects a document that is not well formed, the way .NET's
 //! XmlDocument.Load does. DTDs are refused rather than processed.
 
 #[derive(Debug, PartialEq, Eq)]
@@ -9,6 +9,8 @@ pub struct Element {
     pub name: String,
     pub attributes: Vec<(String, String)>,
     pub children: Vec<Element>,
+    /// All text inside the element, its children's included (InnerText).
+    pub text: String,
 }
 
 impl Element {
@@ -20,6 +22,11 @@ impl Element {
 
     pub fn has_attribute(&self, name: &str) -> bool {
         self.attributes.iter().any(|(n, _)| n == name)
+    }
+
+    /// The name without its namespace prefix (XPath's local-name()).
+    pub fn local_name(&self) -> &str {
+        self.name.rsplit(':').next().unwrap_or(&self.name)
     }
 
     /// The child elements named `name`, in document order.
@@ -132,7 +139,7 @@ impl<'a> Reader<'a> {
             let rest = self.rest();
             if rest.starts_with("/>") {
                 self.position += 2;
-                return Ok(Element { name, attributes, children: Vec::new() });
+                return Ok(Element { name, attributes, children: Vec::new(), text: String::new() });
             }
             if rest.starts_with('>') {
                 self.position += 1;
@@ -171,12 +178,13 @@ impl<'a> Reader<'a> {
         }
 
         let mut children = Vec::new();
+        let mut text = String::new();
         loop {
             let rest = self.rest();
             let Some(start) = rest.find('<') else {
                 return Err(self.error(&format!("Unexpected end of file: <{name}> is not closed")));
             };
-            self.decode(&rest[..start])?;
+            text.push_str(&self.decode(&rest[..start])?);
             self.position += start;
             let rest = self.rest();
             if rest.starts_with("</") {
@@ -190,21 +198,41 @@ impl<'a> Reader<'a> {
                     return Err(self.error(&format!("Expected '>' after </{closing}")));
                 }
                 self.position += 1;
-                return Ok(Element { name, attributes, children });
+                return Ok(Element { name, attributes, children, text });
             }
             if rest.starts_with("<!--") {
                 self.skip_past("-->", "a comment")?;
-            } else if rest.starts_with("<![CDATA[") {
-                self.skip_past("]]>", "a CDATA section")?;
+            } else if let Some(data) = rest.strip_prefix("<![CDATA[") {
+                let Some(end) = data.find("]]>") else {
+                    return Err(self.error("Unexpected end of file in a CDATA section"));
+                };
+                text.push_str(&data[..end]);
+                self.position += "<![CDATA[".len() + end + "]]>".len();
             } else if rest.starts_with("<?") {
                 self.skip_past("?>", "a processing instruction")?;
             } else if rest.starts_with("<!") {
                 return Err(self.error("Unexpected '<!'"));
             } else {
-                children.push(self.element()?);
+                let child = self.element()?;
+                text.push_str(&child.text);
+                children.push(child);
             }
         }
     }
+}
+
+/// Reads and parses a file in UTF-8 (with or without a byte order mark) or
+/// UTF-16 LE with a byte order mark. The error says why, without the path.
+pub fn load(path: &str) -> Result<Element, String> {
+    let bytes = std::fs::read(path).map_err(|e| crate::util::io_reason(&e))?;
+    let text = match bytes.strip_prefix(&[0xFF, 0xFE]) {
+        Some(utf16) => {
+            let (pairs, _) = utf16.as_chunks::<2>();
+            String::from_utf16_lossy(&pairs.iter().map(|p| u16::from_le_bytes(*p)).collect::<Vec<_>>())
+        }
+        None => String::from_utf8(bytes).map_err(|_| "The file is not UTF-8.".to_string())?,
+    };
+    parse(&text)
 }
 
 /// Parses a whole document and returns its root element.
@@ -243,6 +271,14 @@ mod tests {
         assert_eq!(adds[0].attribute("value"), r"C:\x & yA");
         assert_eq!(adds[1].attribute("value"), "");
         assert!(!adds[1].has_attribute("value"));
+        assert_eq!(root.text.trim(), "<ignored> text");
+        let maven = parse(
+            "<m:settings xmlns:m='x'><m:localRepository> C:\\r &amp; <!-- c -->s </m:localRepository></m:settings>",
+        )
+        .unwrap();
+        assert_eq!(maven.local_name(), "settings");
+        assert_eq!(maven.children[0].local_name(), "localRepository");
+        assert_eq!(maven.children[0].text, " C:\\r & s ");
     }
 
     #[test]

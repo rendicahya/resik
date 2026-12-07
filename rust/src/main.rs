@@ -2,8 +2,9 @@
 //!
 //! Run "resik --help" for usage.
 
-// The shared helpers are ported before the targets that use them; remove
-// this once the catalog is complete.
+// Some shared pieces (TargetMeta::category, Status::Unknown, and others) are
+// used only by the picker and the JSON report, which are not ported yet;
+// remove this once they are.
 #![allow(dead_code)]
 
 mod analysis;
