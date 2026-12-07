@@ -112,11 +112,6 @@ function Invoke-ResikCli {
         return 0
     }
 
-    if ($null -ne $options.ReportPath) {
-        Write-ResikError '--report-path is not implemented yet.'
-        return 2
-    }
-
     $hasOnly = $null -ne $options.Only
     if (-not $options.All -and -not $hasOnly) {
         if ($options.NonInteractive) {

@@ -51,9 +51,9 @@ Describe 'Invoke-ResikCli' {
         $script:errors | Should -BeLike "*Unknown option '-dryrun'. Did you mean --dry-run?*"
     }
 
-    It 'rejects --report-path until reporting is implemented' {
+    It 'rejects --report-path, which was removed' {
         Invoke-ResikCli -Arguments @('--dry-run', '--all', '--report-path', 'report.json') | Should -Be 2
-        $script:errors | Should -BeLike '*--report-path is not implemented*'
+        $script:errors | Should -BeExactly "Unknown option '--report-path'. See: resik --help"
     }
 
     It 'requires an explicit selection with --non-interactive' {

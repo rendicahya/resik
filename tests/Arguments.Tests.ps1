@@ -21,7 +21,6 @@ Describe 'ConvertFrom-ResikArgument' {
         $options.Help | Should -BeFalse
         $options.DryRun | Should -BeFalse
         $null -eq $options.Only | Should -BeTrue
-        $null -eq $options.ReportPath | Should -BeTrue
     }
 
     It 'sets <Key> from <Token>' -ForEach @(
@@ -50,11 +49,6 @@ Describe 'ConvertFrom-ResikArgument' {
         (ConvertFrom-ResikArgument -Arguments $Arguments).Only | Should -BeExactly 'uv,pip'
     }
 
-    It 'reads --report-path in both forms' {
-        (ConvertFrom-ResikArgument -Arguments @('--report-path', 'r.json')).ReportPath | Should -BeExactly 'r.json'
-        (ConvertFrom-ResikArgument -Arguments @('--report-path=r.json')).ReportPath | Should -BeExactly 'r.json'
-    }
-
     It 'combines several options' {
         $options = ConvertFrom-ResikArgument -Arguments @('--non-interactive', '-n', '--only', 'uv')
 
@@ -68,7 +62,6 @@ Describe 'ConvertFrom-ResikArgument' {
         @{ Token = '-dryrun'; Suggestion = '--dry-run' }
         @{ Token = '--dryrun'; Suggestion = '--dry-run' }
         @{ Token = '-noninteractive'; Suggestion = '--non-interactive' }
-        @{ Token = '-reportpath'; Suggestion = '--report-path' }
         @{ Token = '--Help'; Suggestion = '--help' }
         @{ Token = '-H'; Suggestion = '-h' }
     ) {

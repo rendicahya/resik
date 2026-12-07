@@ -108,7 +108,6 @@ resik --version
 | `-a`, `--all` | Select all targets except `recycle-bin`, `screenshots`, `edge-profile`, the `*-service-workers` browser parts, `choco-installers`, `scoop-persist`, and `jetbrains-leftovers`, without the picker. |
 | `-o`, `--only <ids>` | Select specific target IDs (comma-separated), without the picker. |
 | `--non-interactive` | Never prompt. Requires `--all` or `--only`, and `--force` to clean. |
-| `--report-path <path>` | Write a JSON report. Not implemented yet; rejected with an error. |
 | `-f`, `--force` | Skip the cleanup confirmation prompt. Never bypasses safety checks. |
 
 Options are lowercase and case-sensitive. Values can be given as `--only uv,pip`,

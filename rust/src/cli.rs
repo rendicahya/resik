@@ -96,10 +96,6 @@ pub fn run(arguments: &[String], targets: &[Box<dyn Target>], host: &mut dyn Hos
         host.write_line(&format!("resik {VERSION}"));
         return 0;
     }
-    if options.report_path.is_some() {
-        host.write_error("--report-path is not implemented yet.");
-        return 2;
-    }
 
     let has_only = options.only.is_some();
     if !options.all && !has_only {
@@ -367,7 +363,7 @@ mod tests {
         let targets = catalog(&[Arc::new(FakeTarget::new("uv", None))]);
         for (list, message) in [
             (&["--bogus"][..], "resik: Unknown option '--bogus'. See: resik --help"),
-            (&["--report-path", "x.json", "--all"], "resik: --report-path is not implemented yet."),
+            (&["--report-path", "x.json", "--all"], "resik: Unknown option '--report-path'. See: resik --help"),
             (&["--non-interactive"], "resik: --non-interactive requires --all or --only <id>[,<id>...]."),
             (&["--all", "--only", "uv"], "resik: --all and --only cannot be used together."),
             (&["--only", "nope"], "resik: Unknown target ID(s): nope. Available targets: uv"),

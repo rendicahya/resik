@@ -26,7 +26,6 @@ function Get-ResikOptionSpec {
     New-ResikOptionSpec All '--all' '-a' '' 'Select all targets except the High-risk deletions (skips the picker).'
     New-ResikOptionSpec Only '--only' '-o' '<ids>' 'Select specific target IDs, comma-separated (skips the picker).'
     New-ResikOptionSpec NonInteractive '--non-interactive' '' '' 'Never prompt; needs --all or --only, and --force to clean.'
-    New-ResikOptionSpec ReportPath '--report-path' '' '<path>' 'Write a JSON report (not available yet).'
     New-ResikOptionSpec Force '--force' '-f' '' 'Skip the cleanup confirmation prompt (never safety checks).'
 }
 

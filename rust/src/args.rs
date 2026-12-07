@@ -23,7 +23,6 @@ pub enum OptionKey {
     All,
     Only,
     NonInteractive,
-    ReportPath,
     Force,
 }
 
@@ -76,13 +75,6 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         description: "Never prompt; needs --all or --only, and --force to clean.",
     },
     OptionSpec {
-        key: OptionKey::ReportPath,
-        long: "--report-path",
-        short: "",
-        value_name: "<path>",
-        description: "Write a JSON report (not available yet).",
-    },
-    OptionSpec {
         key: OptionKey::Force,
         long: "--force",
         short: "-f",
@@ -100,7 +92,6 @@ pub struct Options {
     /// `None` when not given.
     pub only: Option<String>,
     pub non_interactive: bool,
-    pub report_path: Option<String>,
     pub force: bool,
 }
 
@@ -156,14 +147,13 @@ pub fn parse(arguments: &[String]) -> Result<Options, UsageError> {
                 OptionKey::All => options.all = true,
                 OptionKey::NonInteractive => options.non_interactive = true,
                 OptionKey::Force => options.force = true,
-                OptionKey::Only | OptionKey::ReportPath => unreachable!("value options have a value name"),
+                OptionKey::Only => unreachable!("value options have a value name"),
             }
             continue;
         }
 
         let slot = match spec.key {
             OptionKey::Only => &mut options.only,
-            OptionKey::ReportPath => &mut options.report_path,
             _ => unreachable!("only value options have a value name"),
         };
         if slot.is_some() {
@@ -216,7 +206,6 @@ mod tests {
         for args in [&["--only", "uv,pip"][..], &["--only=uv,pip"], &["-o", "uv,pip"]] {
             assert_eq!(p(args).unwrap().only.as_deref(), Some("uv,pip"));
         }
-        assert_eq!(p(&["--report-path", r".\r.json"]).unwrap().report_path.as_deref(), Some(r".\r.json"));
     }
 
     #[test]
