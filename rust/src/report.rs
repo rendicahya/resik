@@ -318,13 +318,19 @@ pub fn format_summary(
     lines
 }
 
+/// The narrowest a name in the cleanup plan is shortened to; below it the
+/// whole line is cut instead.
+const MIN_PLAN_NAME_WIDTH: usize = 8;
+
 /// What is about to be cleaned, shown before confirmation: one row per target
-/// (ID, estimate, risk, name). Only High-risk targets repeat their
-/// description, since the analysis report above already gave the details.
+/// (name, estimate, risk; no ID, so it reads well for non-technical users).
+/// Only High-risk targets repeat their description, since the analysis report
+/// above already gave the details. A name too long for the window is
+/// shortened so the size and risk stay visible.
 pub fn format_cleanup_plan(targets: &[&dyn Target], analysis: &[TargetResult], width: usize) -> Vec<String> {
     let mut total = 0u64;
     let mut unmeasured = 0;
-    let rows: Vec<(String, String, String, String, String)> = targets
+    let rows: Vec<(String, String, String, String)> = targets
         .iter()
         .map(|t| {
             let bytes = analysis.iter().find(|r| r.target_id == t.meta().id).and_then(|r| r.estimated_bytes);
@@ -334,10 +340,9 @@ pub fn format_cleanup_plan(targets: &[&dyn Target], analysis: &[TargetResult], w
             }
             let meta = t.meta();
             (
-                meta.id.clone(),
+                meta.name.clone(),
                 if bytes.is_none() { "?".to_string() } else { format_size_u64(bytes) },
                 meta.risk.to_string(),
-                meta.name.clone(),
                 if meta.risk == crate::model::Risk::High { meta.description.clone() } else { String::new() },
             )
         })
@@ -348,15 +353,21 @@ pub fn format_cleanup_plan(targets: &[&dyn Target], analysis: &[TargetResult], w
         about.push_str(&format!(", plus {} of unknown size", format_count(unmeasured, "target")));
     }
     let mut lines = vec![format!("Resik will clean {} ({about}):", format_count(targets.len(), "target"))];
-    let id_width = rows.iter().map(|r| char_len(&r.0)).max().unwrap_or(0);
     let size_width = rows.iter().map(|r| char_len(&r.1)).max().unwrap_or(0);
     let risk_width = rows.iter().map(|r| char_len(&r.2)).max().unwrap_or(0);
-    for (id, size, risk, name, detail) in &rows {
+    let mut name_width = rows.iter().map(|r| char_len(&r.0)).max().unwrap_or(0);
+    if width > 0 {
+        // The line must stay shorter than the window: 2 + name + 2 + size + 2 + risk.
+        let room = (width - 1).saturating_sub(6 + size_width + risk_width);
+        if room < name_width {
+            name_width = room.max(MIN_PLAN_NAME_WIDTH);
+        }
+    }
+    for (name, size, risk, detail) in &rows {
         let mut line = format!(
-            "  {}  {}  {}  {name}",
-            pad_right(id, id_width),
-            pad_left(size, size_width),
-            pad_right(risk, risk_width)
+            "  {}  {}  {risk}",
+            pad_right(&limit_text(name, name_width), name_width),
+            pad_left(size, size_width)
         );
         if width > 4 && char_len(&line) > width - 1 {
             line = format!("{}...", take_chars(&line, width - 4));
@@ -699,22 +710,25 @@ mod tests {
             format_cleanup_plan(&targets, &analysis, 0),
             vec![
                 "Resik will clean 2 targets (about 2.0 KB, plus 1 target of unknown size):",
-                "  uv           2.0 KB  Low   Fake uv",
-                "  recycle-bin       ?  High  Recycle Bin",
+                "  Fake uv      2.0 KB  Low",
+                "  Recycle Bin       ?  High",
                 "      Deletes everything in the Recycle Bin.",
             ]
         );
-        // The output of the PowerShell version's Format-ResikCleanupPlan.
+        // A narrow window shortens the name and keeps the size and risk.
         assert_eq!(
-            format_cleanup_plan(&targets, &analysis, 30),
+            format_cleanup_plan(&targets, &analysis, 25),
             vec![
                 "Resik will clean 2 targets (about 2.0 KB, plus 1 target of unknown size):",
-                "  uv           2.0 KB  Low...",
-                "  recycle-bin       ?  Hig...",
-                "      Deletes everything in",
-                "      the Recycle Bin.",
+                "  Fake uv   2.0 KB  Low",
+                "  Recyc...       ?  High",
+                "      Deletes everything",
+                "      in the Recycle",
+                "      Bin.",
             ]
         );
+        // Below the narrowest name, the whole line is cut.
+        assert_eq!(format_cleanup_plan(&targets, &analysis, 20)[2], "  Recyc...      ...");
     }
 
     #[test]

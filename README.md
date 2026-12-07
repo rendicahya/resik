@@ -129,7 +129,8 @@ error).
    left out, except that `--only` names the ones you asked for. Measuring large caches
    can take a while, so a spinner shows which target is being analyzed and for
    how long. The report ends with the free space on each fixed drive.
-2. It lists what will be cleaned, where, and the consequences.
+2. It lists what will be cleaned: each target's name, estimated size, and
+   risk, plus the consequences of High-risk targets.
 3. It asks `Clean these targets?`. `y` or `yes` continues. `a` or `all`
    (accept all) continues and also answers yes to every later question about a
    single folder or IDE version (see [Leftover app data](#leftover-app-data-chosen-one-by-one)); Resik
